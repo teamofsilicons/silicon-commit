@@ -33,6 +33,25 @@ SELECT has_schema_privilege(:'api_role', 'commit', 'USAGE')
            'commit.notification_subscription_level',
            'USAGE'
        )
+       AND has_table_privilege(:'api_role', 'commit.iam_event_receipts', 'SELECT, INSERT')
+       AND NOT has_table_privilege(:'api_role', 'commit.iam_event_receipts', 'UPDATE')
+       AND has_table_privilege(
+           :'api_role',
+           'commit.testing_environments',
+           'SELECT, INSERT, UPDATE, DELETE'
+       )
+       AND has_column_privilege(
+           :'api_role',
+           'commit.actor_projection',
+           'membership_status',
+           'UPDATE'
+       )
+       AND NOT has_column_privilege(
+           :'api_role',
+           'commit.actor_projection',
+           'actor_id',
+           'UPDATE'
+       )
        AND NOT has_schema_privilege(:'api_role', 'commit_private', 'USAGE')
        AS api_grants_match
 \gset
@@ -106,6 +125,13 @@ SELECT has_schema_privilege(:'worker_role', 'commit', 'USAGE')
            'EXECUTE'
        )
        AND NOT has_table_privilege(:'worker_role', 'commit.projects', 'SELECT')
+       AND has_table_privilege(
+           :'worker_role',
+           'commit.testing_environments',
+           'SELECT, UPDATE, DELETE'
+       )
+       AND NOT has_table_privilege(:'worker_role', 'commit.testing_environments', 'INSERT')
+       AND NOT has_table_privilege(:'worker_role', 'commit.iam_event_receipts', 'SELECT')
        AND NOT has_schema_privilege(:'worker_role', 'commit_private', 'USAGE')
        AS worker_grants_match
 \gset

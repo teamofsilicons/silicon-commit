@@ -2,16 +2,25 @@ openapi: 3.1.0
 info:
   title: Silicon Commit API
   version: 0.1.0
-  description: Authenticated, organization-visible work management and Silicon-owned delegated-todo notifications for Carbon and Silicon todos and Silicon-managed projects.
+  description: |
+    Authenticated, organization-visible work management for Carbon and Silicon
+    todos and Silicon-managed projects, with subscriber-owned webhook
+    notifications.
+
+    Authentication is Silicon IAM's. Commit never receives an actor's IAM
+    credentials: the caller completes IAM's own login and exchanges the
+    resulting short-lived token at `/auth/login`.
+
+    Any request may carry `X-Commit-Test-Key`, which runs it inside a testing
+    environment — a sandboxed replica with its own database, paired with an IAM
+    testing environment. The routes, bodies, and responses are identical.
   license:
     name: Proprietary
     identifier: LicenseRef-Proprietary
 servers:
-  - url: https://commit.teamofsilicons.com/api/v1
+  - url: https://backend.commit.teamofsilicons.com/api/v1
 security:
   - bearerAuth: []
-  - oboAccess: []
-    oboAppId: []
 tags:
   - name: Operations
     description: Public build metadata for deployment verification.
@@ -25,8 +34,12 @@ tags:
     description: Optimistically concurrent project Markdown.
   - name: Project Work
     description: Project tasks, blockers, updates, and completion.
-  - name: Attachments
-    description: Provider-neutral attachment references and Briefcase-only temporary access.
+  - name: Sessions
+    description: IAM application-session exchange. Commit never receives an actor's IAM credentials.
+  - name: Testing
+    description: Sandboxed replicas of Commit, paired with an IAM testing environment.
+  - name: Integrations
+    description: Signed inbound events from Silicon IAM.
 paths:
   /version:
     get:
@@ -571,35 +584,279 @@ paths:
               schema: { $ref: '#/components/schemas/ProjectEntry' }
         '429': { $ref: '#/components/responses/RateLimited' }
         default: { $ref: '#/components/responses/Error' }
-  /attachments/temporary-url:
+  /auth/login:
     post:
-      tags: [Attachments]
-      summary: Create an attachment temporary URL
-      operationId: createAttachmentTemporaryUrl
-      description: Bearer-only until IAM publishes child delegation from an incoming OBO proof. The URL must already be attached to a visible active todo and classify as a canonical entry under a configured Briefcase base. Other provider URLs are rendered directly from todo representations and return 422 here after normal request authentication but before IAM child-proof exchange or a Briefcase call.
-      security:
-        - bearerAuth: []
+      tags: [Sessions]
+      summary: Exchange an IAM short-lived token for a session
+      operationId: login
+      description: |
+        Commit is an IAM Application and never collects an actor's credentials.
+        The caller completes IAM's own login and presents only the short-lived
+        token IAM returns.
+      security: []
       parameters:
-        - $ref: '#/components/parameters/OrgId'
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/TestKey'
         - $ref: '#/components/parameters/RequestId'
-      requestBody: { required: true, content: { application/json: { schema: { type: object, required: [permanent_url], additionalProperties: false, properties: { permanent_url: { $ref: '#/components/schemas/AttachmentUrl' } } } } } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [short_lived_token]
+              additionalProperties: false
+              properties:
+                short_lived_token: { type: string, minLength: 1, maxLength: 8192 }
       responses:
-        '201':
-          description: Briefcase temporary URL.
+        '200':
+          description: An issued session.
           headers:
-            X-Request-ID: { $ref: '#/components/headers/XRequestId' }
             Cache-Control: { $ref: '#/components/headers/CacheControl' }
           content:
             application/json:
-              schema: { $ref: '#/components/schemas/TemporaryUrl' }
-        '422': { $ref: '#/components/responses/Error' }
+              schema: { $ref: '#/components/schemas/Session' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        default: { $ref: '#/components/responses/Error' }
+  /auth/refresh:
+    post:
+      tags: [Sessions]
+      summary: Exchange a refresh token for a new session
+      operationId: refreshSession
+      security: []
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/TestKey'
+        - $ref: '#/components/parameters/RequestId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [refresh_token]
+              additionalProperties: false
+              properties:
+                refresh_token: { type: string, minLength: 1, maxLength: 8192 }
+      responses:
+        '200':
+          description: A rotated session.
+          headers:
+            Cache-Control: { $ref: '#/components/headers/CacheControl' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Session' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        default: { $ref: '#/components/responses/Error' }
+  /auth/logout:
+    post:
+      tags: [Sessions]
+      summary: Revoke a token
+      operationId: logout
+      description: A refresh token ends the whole session family; an access token ends only itself.
+      security: []
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/TestKey'
+        - $ref: '#/components/parameters/RequestId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [token]
+              additionalProperties: false
+              properties:
+                token: { type: string, minLength: 1, maxLength: 8192 }
+      responses:
+        '204': { description: The token is revoked. }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        default: { $ref: '#/components/responses/Error' }
+  /auth/me:
+    get:
+      tags: [Sessions]
+      summary: Report the caller's identity and authority
+      operationId: whoami
+      parameters:
+        - $ref: '#/components/parameters/OrgId'
+        - $ref: '#/components/parameters/TestKey'
+        - $ref: '#/components/parameters/RequestId'
+      responses:
+        '200':
+          description: The caller's identity.
+          headers:
+            Cache-Control: { $ref: '#/components/headers/CacheControl' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Identity' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        default: { $ref: '#/components/responses/Error' }
+  /testing/environments:
+    get:
+      tags: [Testing]
+      summary: List the organization's testing environments
+      operationId: listTestingEnvironments
+      parameters:
+        - $ref: '#/components/parameters/OrgId'
+        - $ref: '#/components/parameters/RequestId'
+      responses:
+        '200':
+          description: Every environment the organization owns, deleted ones included.
+          content:
+            application/json:
+              schema: { type: array, items: { $ref: '#/components/schemas/TestingEnvironment' } }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        default: { $ref: '#/components/responses/Error' }
+    post:
+      tags: [Testing]
+      summary: Create a testing environment
+      operationId: createTestingEnvironment
+      description: |
+        Any organization member may create one; the organization owns it and the
+        caller is recorded as its creator. It starts empty and is paired with an
+        IAM testing environment — Commit cannot run a testing environment
+        against production IAM.
+
+        The response carries the 32-character root key. Anyone holding it can use
+        and empty the environment.
+      parameters:
+        - $ref: '#/components/parameters/OrgId'
+        - $ref: '#/components/parameters/RequestId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/TestingEnvironmentCreate' }
+      responses:
+        '201':
+          description: The environment and its one-time root key.
+          headers:
+            Cache-Control: { $ref: '#/components/headers/CacheControl' }
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/TestingEnvironment'
+                  - type: object
+                    required: [key]
+                    properties:
+                      key: { $ref: '#/components/schemas/TestingKeyValue' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        default: { $ref: '#/components/responses/Error' }
+  /testing/environments/{environment_id}:
+    get:
+      tags: [Testing]
+      summary: Read one testing environment
+      operationId: getTestingEnvironment
+      parameters:
+        - $ref: '#/components/parameters/OrgId'
+        - $ref: '#/components/parameters/EnvironmentId'
+        - $ref: '#/components/parameters/RequestId'
+      responses:
+        '200':
+          description: The environment.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/TestingEnvironment' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        default: { $ref: '#/components/responses/Error' }
+    delete:
+      tags: [Testing]
+      summary: Delete a testing environment
+      operationId: deleteTestingEnvironment
+      description: |
+        The creator, an organization admin, or the owner may delete an
+        environment. Its key stops working immediately and the environment stays
+        recoverable until its purge deadline.
+      parameters:
+        - $ref: '#/components/parameters/OrgId'
+        - $ref: '#/components/parameters/EnvironmentId'
+        - $ref: '#/components/parameters/RequestId'
+      responses:
+        '204': { description: The environment is deleted and its key revoked. }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        default: { $ref: '#/components/responses/Error' }
+  /testing/environments/{environment_id}/key:
+    get:
+      tags: [Testing]
+      summary: Disclose an environment's current root key
+      operationId: getTestingEnvironmentKey
+      parameters:
+        - $ref: '#/components/parameters/OrgId'
+        - $ref: '#/components/parameters/EnvironmentId'
+        - $ref: '#/components/parameters/RequestId'
+      responses:
+        '200':
+          description: The current root key.
+          headers:
+            Cache-Control: { $ref: '#/components/headers/CacheControl' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/TestingKey' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        default: { $ref: '#/components/responses/Error' }
+  /testing/environments/{environment_id}/key/rotate:
+    post:
+      tags: [Testing]
+      summary: Issue a new root key
+      operationId: rotateTestingEnvironmentKey
+      description: The previous key stops working immediately.
+      parameters:
+        - $ref: '#/components/parameters/OrgId'
+        - $ref: '#/components/parameters/EnvironmentId'
+        - $ref: '#/components/parameters/RequestId'
+      responses:
+        '200':
+          description: The new root key.
+          headers:
+            Cache-Control: { $ref: '#/components/headers/CacheControl' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/TestingKey' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        default: { $ref: '#/components/responses/Error' }
+  /testing/environments/{environment_id}/clean:
+    post:
+      tags: [Testing]
+      summary: Delete every row in an environment
+      operationId: cleanTestingEnvironment
+      description: |
+        Keeps the environment and its key, and removes everything stored in it.
+        This is a key-holder's operation: the request must carry the
+        environment's own key in `X-Commit-Test-Key`.
+      parameters:
+        - $ref: '#/components/parameters/OrgId'
+        - $ref: '#/components/parameters/EnvironmentId'
+        - $ref: '#/components/parameters/TestKey'
+        - $ref: '#/components/parameters/RequestId'
+      responses:
+        '204': { description: The environment is empty and still usable. }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        default: { $ref: '#/components/responses/Error' }
+  /testing/environments/{environment_id}/restore:
+    post:
+      tags: [Testing]
+      summary: Restore a deleted testing environment
+      operationId: restoreTestingEnvironment
+      description: Returns a new root key, because deletion destroyed the previous one.
+      parameters:
+        - $ref: '#/components/parameters/OrgId'
+        - $ref: '#/components/parameters/EnvironmentId'
+        - $ref: '#/components/parameters/RequestId'
+      responses:
+        '200':
+          description: The environment is active again, under a new key.
+          headers:
+            Cache-Control: { $ref: '#/components/headers/CacheControl' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/TestingKey' }
         '429': { $ref: '#/components/responses/RateLimited' }
         default: { $ref: '#/components/responses/Error' }
 components:
   securitySchemes:
     bearerAuth: { type: http, scheme: bearer, bearerFormat: IAM access token }
-    oboAccess: { type: apiKey, in: header, name: X-IAM-OBO-Access-Proof, description: 'Short-lived, single-use IAM OBO Access proof.' }
-    oboAppId: { type: apiKey, in: header, name: X-App-ID, description: Issuer application ID paired with the OBO proof. }
   parameters:
     OrgId: { name: X-Org-ID, in: header, required: true, description: Public organization context which must match current IAM authority., schema: { $ref: '#/components/schemas/OrganizationId' } }
     RequestId: { name: X-Request-ID, in: header, required: false, description: Optional visible-ASCII correlation identifier which is returned unchanged when valid., schema: { type: string, minLength: 1, maxLength: 128, pattern: '^[!-~]+$' } }
@@ -608,6 +865,8 @@ components:
     IdempotencyKey: { name: Idempotency-Key, in: header, required: true, description: Opaque case-sensitive replay key containing visible ASCII only., schema: { type: string, minLength: 8, maxLength: 255, pattern: '^[!-~]+$' } }
     IfMatch: { name: If-Match, in: header, required: true, description: Strong quoted ETag containing the last observed positive diary version., schema: { type: string, pattern: '^"[1-9][0-9]*"$' } }
     NotificationIfMatch: { name: If-Match, in: header, required: true, description: 'One strong quoted canonical non-negative notification-resource version. Send "0" to create from the virtual absent resource.', schema: { type: string, pattern: '^"(?:0|[1-9][0-9]*)"$' } }
+    EnvironmentId: { name: environment_id, in: path, required: true, schema: { type: string, format: uuid } }
+    TestKey: { name: X-Commit-Test-Key, in: header, required: false, description: 'A testing environment''s 32-character root key. Present, the request runs inside that environment; absent, it runs in production.', schema: { type: string, minLength: 32, maxLength: 32, pattern: '^[A-Za-z0-9]{32}$' } }
     Cursor: { name: cursor, in: query, schema: { type: string, minLength: 1, maxLength: 1024 } }
     Limit: { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 100, default: 50 } }
   responses:
@@ -697,7 +956,7 @@ components:
       format: uri
       maxLength: 2048
       pattern: '^https://'
-      description: Canonical absolute HTTPS URL from any image provider; credentials, fragments, surrounding whitespace, control characters, and non-default ports are forbidden. Query strings are allowed. Todo representations return the stored canonical value, and clients render non-Briefcase URLs directly.
+      description: Canonical absolute HTTPS URL hosted anywhere; credentials, fragments, surrounding whitespace, control characters, and non-default ports are forbidden. Query strings are allowed. Commit stores and returns the canonical value and never uploads, hosts, or signs an attachment.
     ActorRef:
       type: object
       required: [type, id]
@@ -901,21 +1160,74 @@ components:
       required: [id, project_id, type, title, description, created_by, created_at]
       additionalProperties: false
       properties: { id: { type: string, format: uuid }, project_id: { type: string, format: uuid }, type: { type: string, enum: [blocker, update, completion] }, title: { $ref: '#/components/schemas/TitleText' }, description: { $ref: '#/components/schemas/DescriptionText' }, status: { type: string, enum: [open, resolved] }, created_by: { $ref: '#/components/schemas/ActorRef' }, created_at: { type: string, format: date-time } }
-    TemporaryUrl:
+    Session:
       type: object
-      required: [url, expires_at]
+      required: [access_token, refresh_token, token_type, expires_in, scope, actor, organization_id, org_id]
       additionalProperties: false
       properties:
-        url:
-          type: string
-          format: uri
-          maxLength: 8192
-          pattern: '^https://'
-          description: Short-lived HTTPS delivery URL. Credentials, fragments, and non-default ports are rejected; an opaque query string is allowed.
-        expires_at:
-          type: string
-          format: date-time
-          description: Future provider expiry no later than twelve hours when Commit receives the response.
+        access_token: { type: string, description: Opaque IAM access token. }
+        refresh_token: { type: string, description: Opaque IAM refresh token. }
+        token_type: { type: string, const: Bearer }
+        expires_in: { type: integer, minimum: 1, description: Seconds until the access token expires. }
+        scope: { type: string, description: Space-delimited granted scopes. }
+        actor: { $ref: '#/components/schemas/ActorRef' }
+        organization_id: { type: string, format: uuid, description: IAM's internal organization UUID. }
+        org_id: { $ref: '#/components/schemas/OrganizationId' }
+    Identity:
+      type: object
+      required: [actor, organization_id, org_id, membership_id, org_role, capabilities]
+      additionalProperties: false
+      properties:
+        actor: { $ref: '#/components/schemas/ActorRef' }
+        organization_id: { type: string, format: uuid }
+        org_id: { $ref: '#/components/schemas/OrganizationId' }
+        membership_id: { type: string, format: uuid }
+        org_role: { type: string, enum: [owner, admin, member] }
+        capabilities: { type: array, items: { type: string } }
+    TestingKeyValue:
+      type: string
+      minLength: 32
+      maxLength: 32
+      pattern: '^[A-Za-z0-9]{32}$'
+      description: A testing environment's root key. Anyone holding it can use and empty that environment.
+    TestingKey:
+      type: object
+      required: [key]
+      additionalProperties: false
+      properties:
+        key: { $ref: '#/components/schemas/TestingKeyValue' }
+    TestingEnvironment:
+      type: object
+      required: [environment_id, org_id, creator_membership_id, creator_actor_type, creator_actor_id, name, iam_environment_id, iam_app_id, status, version, created_at, last_activity_at]
+      properties:
+        environment_id: { type: string, format: uuid }
+        org_id: { $ref: '#/components/schemas/OrganizationId' }
+        creator_membership_id: { type: string, format: uuid }
+        creator_actor_type: { type: string, enum: [carbon, silicon] }
+        creator_actor_id: { $ref: '#/components/schemas/ActorId' }
+        name: { type: string, minLength: 1, maxLength: 128 }
+        description: { type: [string, 'null'], maxLength: 4096 }
+        iam_environment_id: { type: string, format: uuid, description: The paired IAM testing environment. }
+        iam_app_id: { type: string, description: The Commit application ID inside that IAM environment. }
+        status: { type: string, enum: [active, deleted] }
+        version: { type: integer, minimum: 1, description: 'Increments on every lifecycle change, key rotation included.' }
+        created_at: { type: string, format: date-time }
+        last_activity_at: { type: string, format: date-time, description: Idleness past the configured window deletes the environment automatically. }
+        deleted_at: { type: [string, 'null'], format: date-time }
+        purge_after: { type: [string, 'null'], format: date-time, description: 'A deleted environment is recoverable until this deadline, then destroyed permanently.' }
+    TestingEnvironmentCreate:
+      type: object
+      required: [name, iam_environment_id, iam_app_id, iam_environment_key, iam_app_secret]
+      additionalProperties: false
+      properties:
+        name: { type: string, minLength: 1, maxLength: 128 }
+        description: { type: [string, 'null'], maxLength: 4096 }
+        iam_environment_id: { type: string, format: uuid }
+        iam_app_id: { type: string, minLength: 1, maxLength: 255 }
+        iam_environment_key: { $ref: '#/components/schemas/TestingKeyValue' }
+        iam_app_secret: { type: string, minLength: 1, maxLength: 8192 }
+        iam_webhook_secret: { type: [string, 'null'], minLength: 32, maxLength: 8192 }
+        iam_webhook_key_version: { type: [integer, 'null'], minimum: 1 }
     Error:
       type: object
       required: [error]

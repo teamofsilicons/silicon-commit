@@ -148,8 +148,27 @@ REVOKE ALL ON ALL FUNCTIONS IN SCHEMA commit_private FROM :"api_role", :"worker_
 
 -- API: online identity projections and transactional product mutations.
 GRANT SELECT, INSERT
-    ON TABLE commit.organization_projection,
-             commit.actor_projection
+    ON TABLE commit.organization_projection
+    TO :"api_role";
+-- The membership directory is updated, not only appended to: introspection and
+-- signed IAM events advance a member's status, role, and observed versions.
+GRANT SELECT, INSERT, UPDATE (
+        membership_status,
+        organization_role,
+        membership_version,
+        authorization_epoch,
+        observed_at
+    )
+    ON TABLE commit.actor_projection
+    TO :"api_role";
+-- Signed IAM deliveries are deduplicated here; nothing rewrites a receipt.
+GRANT SELECT, INSERT
+    ON TABLE commit.iam_event_receipts
+    TO :"api_role";
+-- Testing-environment control records. DELETE is the permanent purge, which
+-- the API performs when a recovery window has expired.
+GRANT SELECT, INSERT, UPDATE, DELETE
+    ON TABLE commit.testing_environments
     TO :"api_role";
 GRANT SELECT, INSERT, UPDATE
     ON TABLE commit.todos,
@@ -184,6 +203,11 @@ GRANT SELECT, INSERT, DELETE
 GRANT SELECT
     ON TABLE commit.organization_projection,
              commit.actor_projection
+    TO :"worker_role";
+-- Testing-environment retention: delete for idleness, then purge past the
+-- recovery deadline.
+GRANT SELECT, UPDATE, DELETE
+    ON TABLE commit.testing_environments
     TO :"worker_role";
 GRANT SELECT
     ON TABLE commit.outbox_events

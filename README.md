@@ -1,13 +1,20 @@
 # Silicon Commit backend
 
 Silicon Commit is the organization-scoped work manager for Carbons and
-Silicons. It implements the v1 todo, note, notification-subscription, project,
-diary, project-work, and Briefcase temporary-URL contract in Rust.
+Silicons: todos for everyone, projects for Silicons, subscriber-owned webhook
+notifications, and sandboxed testing environments.
 
-The product intent lives in [`UNDERSTANDING.md`](./UNDERSTANDING.md), the HTTP
-contract in [`openapi.yaml`](./openapi.yaml) and [`API_DOCS.md`](./API_DOCS.md),
-and every material implementation interpretation in
-[`decisions.md`](./decisions.md).
+The product intent lives in [`UNDERSTANDING.md`](./UNDERSTANDING.md) and is the
+only source of truth. The HTTP contract is [`openapi.yaml`](./openapi.yaml);
+the guides for every interface are in [`docs/`](./docs/README.md).
+
+This repository is a workspace of three crates:
+
+| Crate | What it is |
+| --- | --- |
+| `silicon-commit` | The service: API, worker, and migrator. |
+| [`silicon-commit-client`](./crates/client) | The Rust client, and the primary interface to Commit. |
+| [`silicon-commit-cli`](./crates/cli) | The `commit` CLI, built on that client. |
 
 ## Architecture
 
@@ -65,28 +72,34 @@ make test
   request admission and timeout middleware, so a saturated API replica can
   still be observed accurately.
 - `GET /api/v1/version` reports the service build version.
-- The 24 product operations are mounted below `/api/v1` exactly as described
-  by `openapi.yaml`.
+- The product operations are mounted below `/api/v1` exactly as described by
+  `openapi.yaml`.
+- `POST /webhook/` receives Silicon IAM's signed events. It sits outside
+  `/api/v1` and outside the product authentication boundary, because IAM signs
+  the exact bytes it posts.
 
 ## Security model
 
-- Bearer and OBO credentials are mutually exclusive and verified by IAM.
-- Every OBO verification attempt uses a fresh IAM idempotency key so IAM's
-  single-use proof consumption cannot be replayed as a cached verification.
+- Every request presents one IAM access token, verified online by IAM through
+  the official `silicon-iam-client` crate. There is no offline validation, no
+  cached authorization, and no delegated (on-behalf-of) credential: IAM exposes
+  no such grant to an application of Commit's shape.
 - `X-Org-ID` is matched to the verified active IAM membership. Existing
   organization, principal, membership, actor-type, and public-ID projections
   must agree exactly before any read or write.
 - Organization owners have management authority. IAM admins need explicit
   `commit.todos.manage` or `commit.projects.manage` capabilities.
 - All resource lookups are organization-qualified and return scoped absence.
-- Todo attachments are canonical HTTPS URLs from any image provider. Only the
-  temporary-URL endpoint classifies configured canonical Briefcase entries;
-  external-provider URLs round-trip in todo representations for direct client
-  rendering. Temporary-URL requests are authenticated normally, then a
-  non-Briefcase URL is rejected before any IAM child-proof exchange or
-  Briefcase call. Commit obtains a new Briefcase-audience OBO proof and never
-  forwards incoming credentials. Temporary-URL issuance is bearer-only until
-  IAM supports child delegation from an incoming OBO proof.
+- Todo attachments are canonical HTTPS URLs, validated and stored. Commit does
+  not upload, host, sign, or expand them.
+- Assignees resolve against Commit's own membership directory, which is written
+  only from IAM introspection and IAM's signed events, and fails closed for a
+  member Commit has never observed. See [`docs/iam.md`](./docs/iam.md) for why
+  a directory read is not available to an application token.
+- A testing environment's root key is stored encrypted under a key bound to
+  that environment and to the secret's role, so a ciphertext cannot be moved
+  between environments or between fields. A presented key is resolved by digest
+  and then compared in constant time.
 - Notification settings belong to the authenticated Silicon. Hook endpoints
   are optional, actor-bound public ingress URLs; Commit stores no endpoint
   signing secret. Per-todo rules exclusively override the list rule until a
@@ -94,9 +107,7 @@ make test
 - Secrets, authorization headers, bodies, and provider payloads are excluded
   from telemetry.
 
-The Hook internal publication route and IAM OBO delegation operation are
-cross-service release dependencies recorded in `decisions.md`. Commit fails
-closed when either authority boundary is unavailable.
+Commit fails closed whenever an authority boundary is unavailable.
 
 ## Configuration
 
@@ -114,10 +125,11 @@ enforces:
   the worker.
 
 Production API and worker deployments should use separate environment and
-secret sets. `commit-api` reads IAM, IAM-directory, and Briefcase configuration
-but does not read the Hook service token. `commit-worker` reads Hook
-configuration but does not read IAM application/directory secrets, Briefcase
-configuration, API authentication mode, or listener settings. Both processes
+secret sets. `commit-api` reads the IAM application credentials and the webhook
+signing secret but not the Hook service token. `commit-worker` reads Hook
+configuration but not the IAM application secrets, the API authentication mode,
+or listener settings. Both read testing-environment settings when the feature
+is configured: the API to serve environments, the worker to expire them. Both
 retain the shared database, domain-limit, retention, provider-timeout, and
 worker-policy validation used by the application services.
 
@@ -210,29 +222,22 @@ retries remain both traceable and deduplicatable.
 Commit's own behavior is implemented and fail-closed. A production platform
 release still requires these contracts from the sibling services:
 
-- IAM needs an application-authenticated, organization-aware exact or batch
-  member lookup suitable for long-running services. Its public member reads
-  currently require a 15-minute user bearer and expose only a paginated
-  directory, so `COMMIT_IAM_DIRECTORY_TOKEN` is only a temporary integration
-  bridge, not a renewable production credential. Commit performs one bounded
-  directory scan per requested participant set; organizations whose active
-  directory exceeds 10,000 members fail closed until IAM supplies server-side
-  lookup.
-- IAM's closed OBO action catalog must add Commit's documented `commit.*`
-  actions and `briefcase.file.temporary_url`; its current IAM-only enum rejects
-  both Commit-audience proof exchanges and Commit's Briefcase child exchange.
+- IAM needs a directory read an application token may perform, or a dedicated
+  visibility lookup for one target member. Measured on 2026-09-06 against IAM
+  1.2.1, an application token is refused (403) by every directory read even
+  when the application holds `memberships.read`. Commit works within that today
+  by projecting members from introspection and signed IAM events, and refusing
+  to assign work to anyone it has never observed. Until IAM changes, a member
+  who has never used Commit becomes assignable only after signing in once or
+  after IAM delivers an event naming them.
 - IAM's closed capability catalog must add `commit.todos.manage` and
   `commit.projects.manage` before non-owner admins can receive those powers.
-- IAM must define child delegation from an incoming OBO proof before an
-  OBO-authenticated caller can request a Briefcase temporary URL. Commit rejects
-  that path today instead of forwarding or broadening the proof.
 - Hook must publish the authenticated internal event-ingress contract configured
   by `COMMIT_HOOK_PUBLISH_URL`, including payload-version-2 snapshotted webhook
   and subscription-routing metadata. Outbox events remain durable when it is
   absent or unavailable.
 
-These dependencies are also captured, without credentials or implementation
-guesswork, in [`decisions.md`](./decisions.md).
+Commit's own behavior is complete and fail-closed against each of these.
 
 ## Deployment
 
