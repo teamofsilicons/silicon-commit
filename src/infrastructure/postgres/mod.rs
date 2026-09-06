@@ -25,6 +25,51 @@ pub async fn assert_identity_consistency(
     identity_projection::assert_consistent(pool, actor).await
 }
 
+/// Applies one authenticated observation of an IAM membership to Commit's
+/// local directory.
+///
+/// # Errors
+///
+/// Returns an error when the observation contradicts retained identity history
+/// or the database is unavailable.
+pub async fn record_membership_observation(
+    pool: &PgPool,
+    observation: &crate::infrastructure::clients::iam::MembershipObservation,
+) -> Result<(), crate::error::AppError> {
+    identity_projection::record_observation(pool, observation).await
+}
+
+/// Records one verified IAM event and applies the memberships it carries.
+///
+/// # Errors
+///
+/// Returns an error when the database is unavailable or a projected identity
+/// contradicts retained history.
+pub async fn apply_iam_event(
+    pool: &PgPool,
+    event: &silicon_iam_client::models::WebhookEvent,
+    aggregate: Option<&crate::api::webhook::Aggregate>,
+    changes: &[crate::api::webhook::MembershipChange],
+) -> Result<bool, crate::error::AppError> {
+    identity_projection::apply_iam_event(pool, event, aggregate, changes).await
+}
+
+/// Resolves active members from Commit's projected IAM directory.
+///
+/// # Errors
+///
+/// Returns an error when a requested member is unknown, inactive, or the
+/// directory cannot be read.
+pub async fn resolve_projected_members(
+    pool: &PgPool,
+    org_id: &crate::domain::PublicOrganizationId,
+    actor_ids: &[crate::domain::ActorId],
+    required_type: Option<crate::domain::ActorType>,
+) -> Result<Vec<crate::application::ports::ActiveMember>, crate::application::ports::ProviderError>
+{
+    identity_projection::resolve_members(pool, org_id, actor_ids, required_type).await
+}
+
 /// Creates and verifies a bounded PostgreSQL pool.
 ///
 /// # Errors

@@ -62,8 +62,8 @@ pub mod action {
     pub const PROJECT_UPDATES_CREATE: &str = "commit.project_updates.create";
     /// Complete a project.
     pub const PROJECT_COMPLETION_CREATE: &str = "commit.project_completion.create";
-    /// Generate a temporary Briefcase URL.
-    pub const ATTACHMENTS_TEMPORARY_URL: &str = "commit.attachments.temporary_url";
+    /// Read the caller's own IAM identity and effective authority.
+    pub const AUTH_ME: &str = "commit.auth.me";
 }
 
 /// Parses authentication headers under the configured runtime safety mode.
@@ -116,20 +116,14 @@ fn iam_credential(headers: &HeaderMap) -> Result<InboundCredential, AppError> {
             Ok::<SecretString, AppError>(SecretString::from(token.to_owned()))
         })
         .transpose()?;
-    let app_id = optional_header(headers, "x-app-id")?;
-    let proof = optional_header(headers, "x-iam-obo-access-proof")?.map(SecretString::from);
-
-    InboundCredential::from_external_parts(bearer, app_id, proof).map_err(map_credential_error)
+    InboundCredential::from_external_parts(bearer).map_err(map_credential_error)
 }
 
 fn trusted_credential(
     headers: &HeaderMap,
     org_id: PublicOrganizationId,
 ) -> Result<InboundCredential, AppError> {
-    if headers.contains_key(http::header::AUTHORIZATION)
-        || headers.contains_key("x-app-id")
-        || headers.contains_key("x-iam-obo-access-proof")
-    {
+    if headers.contains_key(http::header::AUTHORIZATION) {
         return Err(AppError::BadRequest {
             code: "mixed_authentication".into(),
         });
@@ -181,12 +175,6 @@ fn trusted_credential(
 fn map_credential_error(error: CredentialError) -> AppError {
     match error {
         CredentialError::Missing | CredentialError::Malformed => AppError::Unauthenticated,
-        CredentialError::Multiple => AppError::BadRequest {
-            code: "mixed_authentication".into(),
-        },
-        CredentialError::IncompleteObo => AppError::BadRequest {
-            code: "incomplete_obo_authentication".into(),
-        },
     }
 }
 
@@ -244,15 +232,22 @@ mod tests {
     use crate::config::AuthenticationMode;
 
     #[test]
-    fn iam_mode_rejects_mixed_bearer_and_obo_credentials() {
+    fn iam_mode_rejects_trusted_identity_headers() {
         let mut headers = HeaderMap::new();
         headers.insert("x-org-id", HeaderValue::from_static("example"));
         headers.insert(
             http::header::AUTHORIZATION,
             HeaderValue::from_static("Bearer opaque"),
         );
-        headers.insert("x-app-id", HeaderValue::from_static("silicon-dm"));
-        headers.insert("x-iam-obo-access-proof", HeaderValue::from_static("proof"));
+        headers.insert("x-test-actor-id", HeaderValue::from_static("someone:tos"));
+
+        assert!(request(&headers, AuthenticationMode::Iam, "commit.test", None).is_err());
+    }
+
+    #[test]
+    fn iam_mode_requires_a_bearer_credential() {
+        let mut headers = HeaderMap::new();
+        headers.insert("x-org-id", HeaderValue::from_static("example"));
 
         assert!(request(&headers, AuthenticationMode::Iam, "commit.test", None).is_err());
     }

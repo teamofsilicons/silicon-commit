@@ -26,10 +26,10 @@ use uuid::Uuid;
 
 use crate::{
     application::{
-        attachments::{AttachmentService, map_provider_error},
         idempotency::MutationResponse,
+        map_provider_error,
         notifications::NotificationSettingsService,
-        ports::{BriefcaseProvider, IdentityProvider, VerifiedActor},
+        ports::{IdentityProvider, VerifiedActor},
         projects::ProjectService,
         todos::TodoService,
     },
@@ -38,7 +38,6 @@ use crate::{
     infrastructure::{
         clients::{
             ClientBuildError,
-            briefcase::{BriefcaseClient, briefcase_url_policy},
             iam::{IamClient, TrustedHeaderIdentityProvider},
         },
         postgres,
@@ -46,12 +45,13 @@ use crate::{
     request_context, shutdown,
 };
 
-pub mod attachments;
 pub mod auth;
 pub mod extract;
 pub mod notifications;
 pub mod projects;
+pub mod sessions;
 pub mod todos;
+pub mod webhook;
 
 const REQUEST_ID_HEADER: HeaderName = HeaderName::from_static("x-request-id");
 const IDEMPOTENCY_REPLAYED_HEADER: HeaderName = HeaderName::from_static("idempotency-replayed");
@@ -64,8 +64,9 @@ pub struct AppState {
     pub(crate) identity: Arc<dyn IdentityProvider>,
     pub(crate) todos: Arc<TodoService>,
     pub(crate) projects: Arc<ProjectService>,
-    pub(crate) attachments: Arc<AttachmentService>,
     pub(crate) notifications: Arc<NotificationSettingsService>,
+    /// The official-SDK IAM adapter, absent only under trusted-header mode.
+    pub(crate) iam: Option<Arc<IamClient>>,
     authentication_mode: AuthenticationMode,
     public_base_url: Url,
 }
@@ -73,8 +74,8 @@ pub struct AppState {
 impl AppState {
     /// Creates an application state from already-composed dependencies.
     ///
-    /// This constructor keeps transport tests independent from live IAM,
-    /// Briefcase, and PostgreSQL services.
+    /// This constructor keeps transport tests independent from live IAM and
+    /// PostgreSQL services.
     #[must_use]
     #[allow(clippy::too_many_arguments)]
     pub fn new(
@@ -82,8 +83,8 @@ impl AppState {
         identity: Arc<dyn IdentityProvider>,
         todos: Arc<TodoService>,
         projects: Arc<ProjectService>,
-        attachments: Arc<AttachmentService>,
         notifications: Arc<NotificationSettingsService>,
+        iam: Option<Arc<IamClient>>,
         authentication_mode: AuthenticationMode,
         public_base_url: Url,
     ) -> Self {
@@ -92,8 +93,8 @@ impl AppState {
             identity,
             todos,
             projects,
-            attachments,
             notifications,
+            iam,
             authentication_mode,
             public_base_url: normalized_base_url(public_base_url),
         }
@@ -104,31 +105,27 @@ impl AppState {
     ///
     /// # Errors
     ///
-    /// Returns a redacted construction error when an external client or the
-    /// Briefcase URL classifier cannot be built safely.
+    /// Returns a redacted construction error when an external client cannot be
+    /// built safely.
     pub fn from_settings(settings: &Settings, pool: PgPool) -> Result<Self, ApiBuildError> {
         if settings.runtime_profile != RuntimeProfile::Api {
             return Err(ApiBuildError::WrongSettingsProfile);
         }
         let integrations = &settings.integrations;
-        let identity: Arc<dyn IdentityProvider> = match integrations.iam.mode {
-            AuthenticationMode::Iam => Arc::new(IamClient::new(
-                &integrations.iam,
-                integrations.connect_timeout,
-                integrations.request_timeout,
-                integrations.max_response_bytes,
-            )?),
-            AuthenticationMode::TrustedHeaders => {
-                Arc::new(TrustedHeaderIdentityProvider::default())
-            }
-        };
-        let briefcase: Arc<dyn BriefcaseProvider> = Arc::new(BriefcaseClient::new(
-            &integrations.briefcase,
-            integrations.connect_timeout,
-            integrations.request_timeout,
-            integrations.max_response_bytes,
-        )?);
-        let briefcase_policy = briefcase_url_policy(&integrations.briefcase)?;
+        let (identity, iam): (Arc<dyn IdentityProvider>, Option<Arc<IamClient>>) =
+            match integrations.iam.mode {
+                AuthenticationMode::Iam => {
+                    let client =
+                        Arc::new(IamClient::new(&integrations.iam)?.with_directory(pool.clone()));
+                    (
+                        Arc::clone(&client) as Arc<dyn IdentityProvider>,
+                        Some(client),
+                    )
+                }
+                AuthenticationMode::TrustedHeaders => {
+                    (Arc::new(TrustedHeaderIdentityProvider::default()), None)
+                }
+            };
         let todo_limits = settings.limits.domain_limits();
         let project_limits = settings.limits.domain_limits();
         let idempotency_ttl = settings.limits.idempotency_ttl;
@@ -149,12 +146,6 @@ impl AppState {
             idempotency_ttl,
             audit_retention,
         ));
-        let attachments = Arc::new(AttachmentService::new(
-            pool.clone(),
-            Arc::clone(&identity),
-            briefcase,
-            briefcase_policy,
-        ));
         let notifications = Arc::new(NotificationSettingsService::new(
             pool.clone(),
             audit_retention,
@@ -165,11 +156,41 @@ impl AppState {
             identity,
             todos,
             projects,
-            attachments,
             notifications,
+            iam,
             integrations.iam.mode,
             settings.server.public_base_url.clone(),
         ))
+    }
+
+    /// Borrows the IAM adapter, or reports that this deployment has no IAM
+    /// session bridge because it runs on trusted headers.
+    pub(crate) fn iam(&self) -> Result<&IamClient, AppError> {
+        self.iam.as_deref().ok_or(AppError::NotFound)
+    }
+
+    /// Borrows the IAM adapter for a session exchange.
+    pub(crate) fn sessions(&self) -> Result<&IamClient, AppError> {
+        self.iam()
+    }
+
+    /// Records one verified IAM event and applies every membership it carries.
+    ///
+    /// The receipt insert is the deduplication point: a repeated delivery of
+    /// the same `event_id` commits nothing and is acknowledged, which is what
+    /// lets IAM retry safely.
+    pub(crate) async fn apply_iam_event(
+        &self,
+        event: &silicon_iam_client::models::WebhookEvent,
+        aggregate: Option<&webhook::Aggregate>,
+    ) -> Result<bool, AppError> {
+        let organization_id = event.organization_id.unwrap_or_default();
+        let changes = if organization_id.is_nil() {
+            Vec::new()
+        } else {
+            webhook::MembershipChange::extract(event, organization_id)
+        };
+        postgres::apply_iam_event(&self.pool, event, aggregate, &changes).await
     }
 
     pub(crate) async fn authenticate(
@@ -248,6 +269,10 @@ pub async fn serve(settings: Settings) -> anyhow::Result<()> {
 pub fn router(state: AppState, settings: &ServerSettings) -> Result<Router, ApiBuildError> {
     let api = Router::new()
         .route("/version", get(version))
+        .route("/auth/login", post(sessions::login))
+        .route("/auth/refresh", post(sessions::refresh))
+        .route("/auth/logout", post(sessions::logout))
+        .route("/auth/me", get(sessions::me))
         .route(
             "/notification-settings",
             get(notifications::get_settings).put(notifications::replace_settings),
@@ -293,10 +318,6 @@ pub fn router(state: AppState, settings: &ServerSettings) -> Result<Router, ApiB
         .route(
             "/projects/{project_id}/completion",
             post(projects::complete),
-        )
-        .route(
-            "/attachments/temporary-url",
-            post(attachments::temporary_url),
         );
 
     let sensitive_headers = [
@@ -323,6 +344,9 @@ pub fn router(state: AppState, settings: &ServerSettings) -> Result<Router, ApiB
     let app = Router::new()
         .route("/healthz", get(health))
         .route("/readyz", get(readiness))
+        // IAM signs the exact bytes it posts here, so this route sits outside
+        // /api/v1 and outside the product authentication boundary.
+        .route("/webhook/", post(webhook::receive))
         .merge(product_api)
         .fallback(not_found)
         .method_not_allowed_fallback(method_not_allowed)
@@ -586,15 +610,9 @@ mod tests {
 
     use crate::{
         api::auth::action,
-        application::ports::{
-            ActiveMember, AuthenticationRequest, ChildProofRequest, DelegatedOboProof,
-            ProviderError, TemporaryUrl,
-        },
+        application::ports::{ActiveMember, AuthenticationRequest, ProviderError},
         config::ServerSettings,
-        domain::{
-            ActorId, ActorType, BriefcaseAttachmentUrl, BriefcaseUrlPolicy, DomainLimits,
-            PublicOrganizationId,
-        },
+        domain::{ActorId, ActorType, DomainLimits, PublicOrganizationId},
     };
 
     use super::*;
@@ -629,14 +647,6 @@ mod tests {
             _actor_ids: &[ActorId],
             _required_type: Option<ActorType>,
         ) -> Result<Vec<ActiveMember>, ProviderError> {
-            Err(ProviderError::Forbidden)
-        }
-
-        async fn exchange_child_proof(
-            &self,
-            _actor: &VerifiedActor,
-            _request: &ChildProofRequest,
-        ) -> Result<DelegatedOboProof, ProviderError> {
             Err(ProviderError::Forbidden)
         }
     }
@@ -679,29 +689,6 @@ mod tests {
         ) -> Result<Vec<ActiveMember>, ProviderError> {
             Err(ProviderError::Forbidden)
         }
-
-        async fn exchange_child_proof(
-            &self,
-            _actor: &VerifiedActor,
-            _request: &ChildProofRequest,
-        ) -> Result<DelegatedOboProof, ProviderError> {
-            Err(ProviderError::Forbidden)
-        }
-    }
-
-    #[derive(Debug)]
-    struct RejectingBriefcase;
-
-    #[async_trait]
-    impl BriefcaseProvider for RejectingBriefcase {
-        async fn temporary_url(
-            &self,
-            _org_id: &PublicOrganizationId,
-            _attachment: &BriefcaseAttachmentUrl,
-            _proof: &DelegatedOboProof,
-        ) -> Result<TemporaryUrl, ProviderError> {
-            Err(ProviderError::Forbidden)
-        }
     }
 
     struct OperationCase {
@@ -719,8 +706,6 @@ mod tests {
         const TODO_ID: &str = "018f268d-715a-7b72-8f0f-41f16f9af553";
         const PROJECT_ID: &str = "018f268d-715a-7b72-8f0f-41f16f9af554";
         const TASK_ID: &str = "018f268d-715a-7b72-8f0f-41f16f9af555";
-        const PERMANENT_URL: &str =
-            "https://briefcase.example/api/v1/entries/018f268d-715a-7b72-8f0f-41f16f9af556";
 
         let cases = vec![
             operation(Method::GET, "/api/v1/todos", action::TODOS_LIST, None),
@@ -872,19 +857,8 @@ mod tests {
                 Some(PROJECT_ID),
                 r#"{"title":"complete","description":"done"}"#,
             ),
-            OperationCase {
-                method: Method::POST,
-                uri: "/api/v1/attachments/temporary-url",
-                action: action::ATTACHMENTS_TEMPORARY_URL,
-                resource: Some(PERMANENT_URL.to_owned()),
-                body: Some(
-                    r#"{"permanent_url":"https://briefcase.example/api/v1/entries/018f268d-715a-7b72-8f0f-41f16f9af556"}"#,
-                ),
-                idempotent: false,
-                if_match: false,
-            },
         ];
-        assert_eq!(cases.len(), 24);
+        assert_eq!(cases.len(), 23);
 
         let identity = Arc::new(RecordingIdentity::default());
         let state = test_state(identity.clone())?;
@@ -1145,7 +1119,6 @@ mod tests {
         let pool = PgPoolOptions::new()
             .connect_lazy("postgresql://postgres:postgres@127.0.0.1:1/commit")?;
         let identity: Arc<dyn IdentityProvider> = identity;
-        let policy = BriefcaseUrlPolicy::new([Url::parse("https://briefcase.example/api/v1/")?])?;
         let limits = DomainLimits::default();
         let ttl = Duration::from_secs(60);
         let todos = Arc::new(TodoService::new(
@@ -1163,13 +1136,6 @@ mod tests {
             ttl,
             Duration::from_secs(60),
         ));
-        let briefcase: Arc<dyn BriefcaseProvider> = Arc::new(RejectingBriefcase);
-        let attachments = Arc::new(AttachmentService::new(
-            pool.clone(),
-            Arc::clone(&identity),
-            briefcase,
-            policy,
-        ));
         let notifications = Arc::new(NotificationSettingsService::new(
             pool.clone(),
             Duration::from_secs(60),
@@ -1179,8 +1145,8 @@ mod tests {
             identity,
             todos,
             projects,
-            attachments,
             notifications,
+            None,
             AuthenticationMode::Iam,
             Url::parse("https://commit.example/api/v1/")?,
         ))

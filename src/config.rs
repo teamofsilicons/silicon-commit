@@ -60,7 +60,7 @@ pub enum RuntimeEnvironment {
 /// Process-specific configuration capability set.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum RuntimeProfile {
-    /// HTTP API, IAM, and Briefcase capability set.
+    /// HTTP API and IAM capability set.
     Api,
     /// Outbox worker and Hook capability set.
     Worker,
@@ -114,8 +114,6 @@ pub struct DatabaseSettings {
 pub struct IntegrationSettings {
     /// IAM authentication and directory settings.
     pub iam: IamSettings,
-    /// Briefcase temporary-URL adapter settings.
-    pub briefcase: BriefcaseSettings,
     /// Hook delivery settings.
     pub hook: HookSettings,
     /// Outbound connect deadline.
@@ -127,29 +125,23 @@ pub struct IntegrationSettings {
 }
 
 /// Silicon IAM adapter settings.
+///
+/// `base_url` is the IAM service root, not a versioned API path: the official
+/// `silicon-iam-client` crate owns every path below it.
 #[derive(Clone, Debug)]
 pub struct IamSettings {
     /// Authentication implementation.
     pub mode: AuthenticationMode,
-    /// IAM API base URL.
+    /// IAM service base URL.
     pub base_url: Url,
-    /// Commit IAM application ID.
+    /// Commit IAM application ID, canonically `{org_id}>{handle}`.
     pub app_id: Option<String>,
     /// Commit IAM application secret.
     pub app_secret: Option<SecretString>,
-    /// OBO proof audience expected by Commit.
-    pub audience: String,
-    /// Optional service bearer used for directory membership reads.
-    pub directory_token: Option<SecretString>,
-}
-
-/// Silicon Briefcase adapter settings.
-#[derive(Clone, Debug)]
-pub struct BriefcaseSettings {
-    /// Briefcase API base URL.
-    pub base_url: Url,
-    /// HTTPS origins classified as Briefcase entries for temporary access.
-    pub allowed_origins: Vec<Url>,
+    /// Signing secret for the IAM event webhook Commit exposes.
+    pub webhook_secret: Option<SecretString>,
+    /// Key version bound to `webhook_secret` during rotation.
+    pub webhook_key_version: i64,
 }
 
 /// Silicon Hook delivery adapter settings.
@@ -237,7 +229,7 @@ impl Settings {
 
     /// Loads and validates settings for the outbox worker process.
     ///
-    /// IAM, Briefcase, authentication, and HTTP-listener environment variables
+    /// IAM, authentication, and HTTP-listener environment variables
     /// are deliberately not read by this profile.
     ///
     /// # Errors
@@ -358,25 +350,18 @@ fn inactive_server_settings() -> Result<ServerSettings, SettingsError> {
 fn load_integrations(
     runtime_profile: RuntimeProfile,
 ) -> Result<IntegrationSettings, SettingsError> {
-    let (iam, briefcase, hook) = match runtime_profile {
+    let (iam, hook) = match runtime_profile {
         RuntimeProfile::Api => (
             IamSettings {
                 mode: parse_or("COMMIT_AUTH_MODE", "iam")?,
                 base_url: parse_url_or(
                     "COMMIT_IAM_BASE_URL",
-                    "https://iam.teamofsilicons.com/api/v1/",
+                    "https://backend.iam.teamofsilicons.com/",
                 )?,
                 app_id: optional("COMMIT_IAM_APP_ID"),
                 app_secret: optional_secret("COMMIT_IAM_APP_SECRET"),
-                audience: value_or("COMMIT_IAM_AUDIENCE", "silicon-commit"),
-                directory_token: optional_secret("COMMIT_IAM_DIRECTORY_TOKEN"),
-            },
-            BriefcaseSettings {
-                base_url: parse_url_or(
-                    "COMMIT_BRIEFCASE_BASE_URL",
-                    "https://briefcase.teamofsilicons.com/api/v1/",
-                )?,
-                allowed_origins: parse_origins("COMMIT_BRIEFCASE_ALLOWED_ORIGINS")?,
+                webhook_secret: optional_secret("COMMIT_IAM_WEBHOOK_SECRET"),
+                webhook_key_version: parse_or("COMMIT_IAM_WEBHOOK_KEY_VERSION", "1")?,
             },
             HookSettings {
                 publish_url: None,
@@ -389,12 +374,8 @@ fn load_integrations(
                 base_url: parse_url_value("COMMIT_IAM_BASE_URL", "http://unused.invalid/")?,
                 app_id: None,
                 app_secret: None,
-                audience: String::new(),
-                directory_token: None,
-            },
-            BriefcaseSettings {
-                base_url: parse_url_value("COMMIT_BRIEFCASE_BASE_URL", "http://unused.invalid/")?,
-                allowed_origins: Vec::new(),
+                webhook_secret: None,
+                webhook_key_version: 1,
             },
             HookSettings {
                 publish_url: optional("COMMIT_HOOK_PUBLISH_URL")
@@ -410,7 +391,6 @@ fn load_integrations(
 
     Ok(IntegrationSettings {
         iam,
-        briefcase,
         hook,
         connect_timeout: duration_millis("COMMIT_PROVIDER_CONNECT_TIMEOUT_MS", 1_000)?,
         request_timeout: duration_secs("COMMIT_PROVIDER_TIMEOUT_SECONDS", 5)?,
@@ -660,8 +640,8 @@ fn validate_api_integrations(
                 integrations.iam.app_secret.is_some(),
             ),
             (
-                "COMMIT_IAM_DIRECTORY_TOKEN",
-                integrations.iam.directory_token.is_some(),
+                "COMMIT_IAM_WEBHOOK_SECRET",
+                integrations.iam.webhook_secret.is_some(),
             ),
         ] {
             if !configured {
@@ -674,25 +654,11 @@ fn validate_api_integrations(
         &integrations.iam.base_url,
         "COMMIT_IAM_BASE_URL",
     )?;
-    validate_http_url(
-        environment,
-        &integrations.briefcase.base_url,
-        "COMMIT_BRIEFCASE_BASE_URL",
-    )?;
-    if integrations.briefcase.allowed_origins.is_empty() {
+    if integrations.iam.webhook_key_version < 1 {
         return Err(invalid(
-            "COMMIT_BRIEFCASE_ALLOWED_ORIGINS",
-            "must contain at least one origin",
+            "COMMIT_IAM_WEBHOOK_KEY_VERSION",
+            "must be a positive key version",
         ));
-    }
-    for origin in &integrations.briefcase.allowed_origins {
-        validate_http_url(environment, origin, "COMMIT_BRIEFCASE_ALLOWED_ORIGINS")?;
-        if origin.path() != "/" || origin.query().is_some() || origin.fragment().is_some() {
-            return Err(invalid(
-                "COMMIT_BRIEFCASE_ALLOWED_ORIGINS",
-                "each value must be an origin without a path, query, or fragment",
-            ));
-        }
     }
 
     Ok(())
@@ -721,15 +687,6 @@ fn validate_worker_integrations(
         }
     }
     Ok(())
-}
-
-fn parse_origins(name: &'static str) -> Result<Vec<Url>, SettingsError> {
-    let raw = value_or(name, "https://briefcase.teamofsilicons.com");
-    raw.split(',')
-        .map(str::trim)
-        .filter(|value| !value.is_empty())
-        .map(|value| Url::parse(value).map_err(|error| invalid(name, error.to_string())))
-        .collect()
 }
 
 fn parse_optional_origins(name: &'static str) -> Result<Vec<Url>, SettingsError> {
@@ -936,11 +893,11 @@ mod tests {
     use url::Url;
 
     use super::{
-        AuthenticationMode, BriefcaseSettings, HookSettings, IamSettings, IntegrationSettings,
-        LimitSettings, RuntimeEnvironment, RuntimeProfile, SettingsError, WorkerSettings,
-        environment_from_value, parse_url_value, validate_database_transport,
-        validate_domain_limit_caps, validate_i64_quantity, validate_integrations,
-        validate_public_base_url, validate_worker_settings,
+        AuthenticationMode, HookSettings, IamSettings, IntegrationSettings, LimitSettings,
+        RuntimeEnvironment, RuntimeProfile, SettingsError, WorkerSettings, environment_from_value,
+        parse_url_value, validate_database_transport, validate_domain_limit_caps,
+        validate_i64_quantity, validate_integrations, validate_public_base_url,
+        validate_worker_settings,
     };
 
     #[test]
@@ -965,7 +922,7 @@ mod tests {
     }
 
     #[test]
-    fn api_profile_validates_only_iam_and_briefcase_adapters() {
+    fn api_profile_validates_only_the_iam_adapter() {
         let mut integrations = integration_settings();
         integrations.hook.publish_url = Some(url("http://insecure-hook.invalid/events"));
         integrations.hook.service_token = None;
@@ -997,9 +954,7 @@ mod tests {
         integrations.iam.base_url = url("http://insecure-iam.invalid/");
         integrations.iam.app_id = None;
         integrations.iam.app_secret = None;
-        integrations.iam.directory_token = None;
-        integrations.briefcase.base_url = url("http://insecure-briefcase.invalid/");
-        integrations.briefcase.allowed_origins.clear();
+        integrations.iam.webhook_secret = None;
 
         assert!(
             validate_integrations(
@@ -1320,15 +1275,13 @@ mod tests {
         IntegrationSettings {
             iam: IamSettings {
                 mode: AuthenticationMode::Iam,
-                base_url: url("https://iam.example.test/api/v1/"),
-                app_id: Some("silicon-commit".to_owned()),
+                base_url: url("https://iam.example.test/"),
+                app_id: Some("tos>commit".to_owned()),
                 app_secret: Some(SecretString::from("app-secret")),
-                audience: "silicon-commit".to_owned(),
-                directory_token: Some(SecretString::from("directory-token")),
-            },
-            briefcase: BriefcaseSettings {
-                base_url: url("https://briefcase.example.test/api/v1/"),
-                allowed_origins: vec![url("https://briefcase.example.test/")],
+                webhook_secret: Some(SecretString::from(
+                    "webhook-secret-with-at-least-32-characters",
+                )),
+                webhook_key_version: 1,
             },
             hook: HookSettings {
                 publish_url: Some(url("https://hook.example.test/events")),
