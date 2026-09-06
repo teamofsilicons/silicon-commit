@@ -130,6 +130,12 @@ PUT /notification-settings
 Settings hold the webhook URL Commit posts to and an optional list-wide
 subscription. Nothing is delivered until a webhook URL is set.
 
+Carbons and Silicons alike may configure one. The endpoint is whatever the
+subscriber runs: any absolute HTTPS URL, path and query included. Commit
+enforces only that it cannot be aimed inside a network — no loopback, no
+private or otherwise non-routable address, no user information, no non-default
+port, no fragment — and stores no signing secret for it.
+
 Subscription scopes:
 
 | Scope | Delivers |
@@ -143,6 +149,16 @@ applies to that todo only.
 
 Commit notifies about work the subscriber **assigned to somebody else**;
 self-assigned work does not notify its own author.
+
+> **A note on scope.** `UNDERSTANDING.md` says both that "a silicon or carbon
+> could subscribe to works, so it could be anyone not just the creator", and,
+> in *Hook for notifying*, that the actor to notify is "the silicon who
+> assigned the todo … and assigned_to is not the same as assigned_by". Commit
+> implements the second, which is the specific normative rule: anyone may hold
+> a webhook and a subscription, and delivery goes to the assigner of a
+> delegated todo. Subscription by a third party who is neither assigner nor
+> assignee is not implemented, and would be a deliberate extension rather than
+> a bug fix.
 
 ## Testing environments
 

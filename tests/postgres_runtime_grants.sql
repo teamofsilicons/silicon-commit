@@ -17,7 +17,7 @@ SELECT has_schema_privilege(:'api_role', 'commit', 'USAGE')
        AND has_table_privilege(:'api_role', 'commit.projects', 'SELECT')
        AND has_table_privilege(
            :'api_role',
-           'commit.silicon_notification_settings',
+           'commit.notification_settings',
            'SELECT, INSERT, UPDATE'
        )
        AND has_table_privilege(
@@ -97,7 +97,7 @@ SELECT has_schema_privilege(:'worker_role', 'commit', 'USAGE')
        )
        AND NOT has_table_privilege(
            :'worker_role',
-           'commit.silicon_notification_settings',
+           'commit.notification_settings',
            'SELECT'
        )
        AND NOT has_table_privilege(
@@ -195,7 +195,7 @@ BEGIN;
 SET LOCAL ROLE :"api_role";
 SET LOCAL search_path TO commit, pg_catalog;
 SELECT count(*) FROM commit.todos;
-SELECT count(*) FROM commit.silicon_notification_settings;
+SELECT count(*) FROM commit.notification_settings;
 SELECT count(*) FROM commit.todo_notification_subscriptions;
 ROLLBACK;
 
@@ -221,7 +221,7 @@ ROLLBACK;
 
 BEGIN;
 SET LOCAL ROLE :"worker_role";
-SELECT count(*) FROM commit.silicon_notification_settings;
+SELECT count(*) FROM commit.notification_settings;
 \set worker_notification_settings_select_sqlstate :SQLSTATE
 ROLLBACK;
 

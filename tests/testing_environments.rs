@@ -51,7 +51,7 @@ async fn environment_lifecycle_provisions_isolates_and_destroys_a_replica() -> a
         "todo_notes",
         "project_tasks",
         "outbox_events",
-        "silicon_notification_settings",
+        "notification_settings",
     ] {
         let exists: bool = sqlx::query_scalar("SELECT to_regclass($1) IS NOT NULL")
             .bind(format!("{schema}.{table}"))

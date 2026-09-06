@@ -276,10 +276,7 @@ mod tests {
         let (Ok(org_id), Ok(silicon_id)) = (org_id, silicon_id) else {
             return;
         };
-        let webhook_url = WebhookUrl::new(
-            "https://hook.example.com/silicon/silicon-one/A1B2C3",
-            &silicon_id,
-        );
+        let webhook_url = WebhookUrl::new("https://hook.example.com/silicon/silicon-one/A1B2C3");
         let (Ok(webhook_url), Ok(destination_version), Ok(subscription_version)) = (
             webhook_url,
             NotificationVersion::new(3),

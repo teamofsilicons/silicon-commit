@@ -162,7 +162,7 @@ async fn migrations_establish_the_complete_schema() -> anyhow::Result<()> {
         "commit.projects",
         "commit.idempotency_records",
         "commit.outbox_events",
-        "commit.silicon_notification_settings",
+        "commit.notification_settings",
         "commit.todo_notification_subscriptions",
     ] {
         let exists = sqlx::query_scalar::<_, bool>("SELECT to_regclass($1) IS NOT NULL")

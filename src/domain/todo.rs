@@ -3,7 +3,7 @@
 use std::{fmt, str::FromStr};
 
 use super::{
-    actor::{Actor, ActorRef, ActorType},
+    actor::{Actor, ActorRef},
     attachment::AttachmentUrl,
     ids::{ActorId, OrganizationId, PublicOrganizationId, TodoId, TodoNoteId},
     pagination::{CreatedAtRange, Page, PageCursor, PageLimit},
@@ -328,10 +328,14 @@ impl Todo {
         self.assigned_by.principal_id != self.assigned_to.principal_id
     }
 
-    /// Applies the product rule for notifying a delegating Silicon.
+    /// Applies the product rule for notifying an assigner.
+    ///
+    /// Carbons and Silicons alike may hold a webhook endpoint, so the rule is
+    /// only about delegation: work an actor assigned to themselves does not
+    /// notify its own author, because they already know.
     #[must_use]
     pub fn should_notify_assigner(&self) -> bool {
-        self.assigned_by.actor_type == ActorType::Silicon && self.is_delegated()
+        self.is_delegated()
     }
 }
 

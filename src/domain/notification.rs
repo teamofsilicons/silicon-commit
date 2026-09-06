@@ -11,7 +11,7 @@ use time::OffsetDateTime;
 use url::{Host, Url};
 
 use super::{
-    ActorId, TodoId, TodoStatus,
+    TodoId, TodoStatus,
     validation::{ValidationError, ValidationErrorKind, ensure_unique},
 };
 
@@ -191,22 +191,22 @@ impl fmt::Debug for WebhookUrl {
 }
 
 impl WebhookUrl {
-    /// Validates and canonicalizes an actor-bound Silicon Hook endpoint URL.
-    pub fn new(
-        value: impl Into<String>,
-        represented_actor_id: &ActorId,
-    ) -> Result<Self, ValidationError> {
+    /// Validates and canonicalizes a subscriber-owned endpoint URL.
+    ///
+    /// The endpoint belongs to whoever configured it, so its shape is not
+    /// Commit's business beyond being a safe absolute HTTPS URL. What Commit
+    /// does enforce is that it cannot be pointed at the inside of a network:
+    /// no loopback, no private or otherwise non-routable address, no user
+    /// information, and no non-default port.
+    pub fn new(value: impl Into<String>) -> Result<Self, ValidationError> {
         let value = value.into();
-        validate_webhook_url(&value, represented_actor_id)
+        validate_webhook_url(&value)
             .map_err(|message| ValidationError::invalid("webhook_url", message))
     }
 
-    /// Revalidates an actor-bound value read from persistence.
-    pub fn from_persisted(
-        value: String,
-        represented_actor_id: &ActorId,
-    ) -> Result<Self, ValidationError> {
-        let validated = Self::new(value.clone(), represented_actor_id)?;
+    /// Revalidates a value read from persistence.
+    pub fn from_persisted(value: String) -> Result<Self, ValidationError> {
+        let validated = Self::new(value.clone())?;
         if validated.as_str() != value {
             return Err(ValidationError::invalid(
                 "webhook_url",
@@ -229,10 +229,7 @@ impl fmt::Display for WebhookUrl {
     }
 }
 
-fn validate_webhook_url(
-    value: &str,
-    represented_actor_id: &ActorId,
-) -> Result<WebhookUrl, &'static str> {
+fn validate_webhook_url(value: &str) -> Result<WebhookUrl, &'static str> {
     if value.is_empty() || value.len() > MAX_WEBHOOK_URL_BYTES {
         return Err("must contain between 1 and 2048 bytes");
     }
@@ -247,8 +244,10 @@ fn validate_webhook_url(
     if !url.username().is_empty() || url.password().is_some() {
         return Err("must not contain user information");
     }
-    if url.query().is_some() || url.fragment().is_some() {
-        return Err("must not contain a query or fragment");
+    // A query is ordinary in a webhook endpoint; a fragment is client-side
+    // and never reaches the server, so it can only be a mistake.
+    if url.fragment().is_some() {
+        return Err("must not contain a fragment");
     }
     if url.port().is_some_and(|port| port != 443) {
         return Err("must not use a non-default port");
@@ -273,37 +272,6 @@ fn validate_webhook_url(
             return Err("literal IP addresses must be publicly routable");
         }
         Host::Ipv4(_) | Host::Ipv6(_) => {}
-    }
-
-    let segments = url
-        .path_segments()
-        .ok_or("must use the canonical Silicon Hook ingress path")?
-        .collect::<Vec<_>>();
-    if segments.len() != 3 || segments[0] != "silicon" {
-        return Err("must use /silicon/{silicon_id}/{endpoint_key}");
-    }
-    let endpoint_key = segments[2];
-    if endpoint_key.len() != 6
-        || !endpoint_key
-            .bytes()
-            .all(|byte| byte.is_ascii_digit() || (b'A'..=b'F').contains(&byte))
-    {
-        return Err("endpoint key must contain exactly six uppercase hexadecimal characters");
-    }
-
-    // Rebuild the route exactly as Hook does. Equality both binds the endpoint
-    // to the represented Silicon and rejects aliases, trailing slashes, and
-    // non-canonical path-segment escaping without interpreting opaque actor IDs.
-    let mut canonical = url.clone();
-    canonical
-        .path_segments_mut()
-        .map_err(|()| "must use a hierarchical HTTPS URL")?
-        .clear()
-        .push("silicon")
-        .push(represented_actor_id.as_str())
-        .push(endpoint_key);
-    if canonical.path() != url.path() {
-        return Err("Silicon Hook endpoint must belong to the authenticated Silicon");
     }
 
     let canonical = url.to_string();
@@ -470,14 +438,8 @@ impl<'de> Deserialize<'de> for NotificationSettingsUpdate {
 
 impl NotificationSettingsUpdate {
     /// Validates and normalizes the complete replacement.
-    pub fn validate(
-        self,
-        represented_actor_id: &ActorId,
-    ) -> Result<ValidatedNotificationSettingsUpdate, ValidationError> {
-        let webhook_url = self
-            .webhook_url
-            .map(|value| WebhookUrl::new(value, represented_actor_id))
-            .transpose()?;
+    pub fn validate(self) -> Result<ValidatedNotificationSettingsUpdate, ValidationError> {
+        let webhook_url = self.webhook_url.map(WebhookUrl::new).transpose()?;
         let todo_list_subscription = self
             .todo_list_subscription
             .map(|rule| rule.validate("todo_list_subscription"))
@@ -592,11 +554,7 @@ mod tests {
         NotificationSettingsUpdate, NotificationVersion, TodoNotificationSubscriptionUpdate,
         WebhookUrl,
     };
-    use crate::domain::{ActorId, TodoStatus};
-
-    fn parse_actor_id(value: &str) -> Option<ActorId> {
-        ActorId::new(value).ok()
-    }
+    use crate::domain::TodoStatus;
 
     #[test]
     fn status_specific_rules_are_required_unique_and_deterministic() {
@@ -686,72 +644,56 @@ mod tests {
     }
 
     #[test]
-    fn webhook_urls_are_actor_bound_and_canonicalized() {
-        let Some(actor_id) = parse_actor_id("support:acme") else {
-            return;
-        };
-        let url = WebhookUrl::new(
-            "https://EXAMPLE.com:443/silicon/support:acme/A1B2C3",
-            &actor_id,
-        );
+    fn webhook_urls_are_canonicalized() {
+        let url = WebhookUrl::new("https://EXAMPLE.com:443/hooks/commit?token=opaque");
         assert!(url.is_ok());
         assert_eq!(
             url.as_ref().ok().map(ToString::to_string),
-            Some("https://example.com/silicon/support:acme/A1B2C3".to_owned())
+            Some("https://example.com/hooks/commit?token=opaque".to_owned())
         );
+        // The endpoint often carries a credential in its path or query, so it
+        // must never reach a log through Debug.
         assert!(
             url.as_ref()
-                .is_ok_and(|value| !format!("{value:?}").contains("A1B2C3"))
+                .is_ok_and(|value| !format!("{value:?}").contains("opaque"))
         );
 
-        let Some(escaped_actor_id) = parse_actor_id("support/team") else {
-            return;
-        };
-        assert!(
-            WebhookUrl::new(
-                "https://hook.example.com/silicon/support%2Fteam/A1B2C3",
-                &escaped_actor_id,
-            )
-            .is_ok()
-        );
+        // Any path the subscriber's own service uses is acceptable.
+        for value in [
+            "https://example.com/",
+            "https://example.com/hooks",
+            "https://example.com/silicon/support:acme/A1B2C3",
+            "https://hook.example.com/deep/nested/path",
+        ] {
+            assert!(WebhookUrl::new(value).is_ok(), "rejected {value}");
+        }
     }
 
     #[test]
     fn webhook_urls_reject_unsafe_authorities_and_components() {
-        let Some(actor_id) = parse_actor_id("support:acme") else {
-            return;
-        };
         for value in [
-            "http://example.com/silicon/support:acme/A1B2C3",
-            "https://user@example.com/silicon/support:acme/A1B2C3",
-            "https://example.com:8443/silicon/support:acme/A1B2C3",
-            "https://localhost/silicon/support:acme/A1B2C3",
-            "https://service.localhost/silicon/support:acme/A1B2C3",
-            "https://127.0.0.1/silicon/support:acme/A1B2C3",
-            "https://[::1]/silicon/support:acme/A1B2C3",
-            "https://example.com/silicon/support:acme/A1B2C3?secret=value",
-            "https://example.com/silicon/support:acme/A1B2C3#secret",
-            "https://example.com/api/v1/silicon/support:acme/A1B2C3",
-            "https://example.com/silicon/support:acme/A1B2C3/",
-            "https://example.com/silicon/another-silicon/A1B2C3",
-            "https://example.com/silicon/support:acme/a1b2c3",
+            "http://example.com/hooks",
+            "https://user@example.com/hooks",
+            "https://example.com:8443/hooks",
+            "https://localhost/hooks",
+            "https://service.localhost/hooks",
+            "https://127.0.0.1/hooks",
+            "https://[::1]/hooks",
+            "https://10.0.0.5/hooks",
+            "https://192.168.1.10/hooks",
+            "https://169.254.169.254/latest/meta-data",
+            "https://example.com/hooks#fragment",
+            "  https://example.com/hooks",
         ] {
-            assert!(
-                WebhookUrl::new(value, &actor_id).is_err(),
-                "accepted {value}"
-            );
+            assert!(WebhookUrl::new(value).is_err(), "accepted {value}");
         }
     }
 
     #[test]
     fn webhook_url_limit_applies_after_canonical_percent_encoding() {
-        let actor_value = "🦀".repeat(255);
-        let Some(actor_id) = parse_actor_id(&actor_value) else {
-            return;
-        };
-        let url = format!("https://hook.example.com/silicon/{actor_value}/A1B2C3");
+        let url = format!("https://hook.example.com/{}", "\u{1F980}".repeat(255));
 
-        assert!(WebhookUrl::new(url, &actor_id).is_err());
+        assert!(WebhookUrl::new(url).is_err());
     }
 
     #[test]
@@ -761,13 +703,10 @@ mod tests {
             "todo_list_subscription": null
         }));
         assert!(settings.is_ok());
-        let Some(actor_id) = parse_actor_id("support:acme") else {
-            return;
-        };
         assert!(
             settings
                 .ok()
-                .and_then(|value| value.validate(&actor_id).ok())
+                .and_then(|value| value.validate().ok())
                 .is_some()
         );
 

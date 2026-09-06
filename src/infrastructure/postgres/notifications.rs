@@ -7,9 +7,9 @@ use uuid::Uuid;
 use crate::{
     application::ports::{HookRoutingSnapshot, VerifiedActor},
     domain::{
-        ActorId, NotificationRule, NotificationScope, NotificationSettings,
-        NotificationSubscriptionLevel, NotificationVersion, OrganizationId, PrincipalId, Todo,
-        TodoId, TodoNotificationSubscription, TodoStatus, ValidatedNotificationSettingsUpdate,
+        NotificationRule, NotificationScope, NotificationSettings, NotificationSubscriptionLevel,
+        NotificationVersion, OrganizationId, PrincipalId, Todo, TodoId,
+        TodoNotificationSubscription, TodoStatus, ValidatedNotificationSettingsUpdate,
         ValidatedTodoNotificationSubscriptionUpdate, WebhookUrl,
     },
     error::AppError,
@@ -30,7 +30,7 @@ pub(crate) struct TodoNotificationTarget {
 pub(crate) async fn lock_actor_notifications(
     connection: &mut PgConnection,
     organization_id: OrganizationId,
-    silicon_principal_id: PrincipalId,
+    principal_id: PrincipalId,
 ) -> Result<(), AppError> {
     sqlx::query(
         r"
@@ -47,7 +47,7 @@ pub(crate) async fn lock_actor_notifications(
         ",
     )
     .bind(organization_id.into_uuid())
-    .bind(silicon_principal_id.into_uuid())
+    .bind(principal_id.into_uuid())
     .execute(connection)
     .await?;
     Ok(())
@@ -80,13 +80,13 @@ pub(crate) async fn effective_routing_snapshot(
                subscription.scope AS todo_scope,
                subscription.statuses AS todo_statuses,
                subscription.version AS todo_version
-          FROM commit.silicon_notification_settings AS settings
+          FROM commit.notification_settings AS settings
           LEFT JOIN commit.todo_notification_subscriptions AS subscription
             ON subscription.organization_id = settings.organization_id
-           AND subscription.silicon_principal_id = settings.silicon_principal_id
+           AND subscription.principal_id = settings.principal_id
            AND subscription.todo_id = $3
          WHERE settings.organization_id = $1
-           AND settings.silicon_principal_id = $2
+           AND settings.principal_id = $2
         ",
     )
     .bind(todo.organization_id.into_uuid())
@@ -95,7 +95,7 @@ pub(crate) async fn effective_routing_snapshot(
     .fetch_optional(connection)
     .await?;
 
-    row.map(|row| row.into_snapshot(todo, resulting_status))
+    row.map(|row| row.into_snapshot(resulting_status))
         .transpose()
         .map(Option::flatten)
 }
@@ -125,7 +125,7 @@ pub(crate) async fn get_settings(
         .bind(actor.actor.principal_id.into_uuid())
         .fetch_optional(pool)
         .await?;
-    row.map(|row| row.into_domain(&actor.actor.id)).transpose()
+    row.map(SettingsRow::into_domain).transpose()
 }
 
 /// Reads and row-locks Silicon-level settings.
@@ -140,7 +140,7 @@ pub(crate) async fn lock_settings(
     .bind(actor.actor.principal_id.into_uuid())
     .fetch_optional(connection)
     .await?;
-    row.map(|row| row.into_domain(&actor.actor.id)).transpose()
+    row.map(SettingsRow::into_domain).transpose()
 }
 
 /// Creates the first persisted Silicon-level settings resource at version one.
@@ -152,9 +152,9 @@ pub(crate) async fn insert_settings(
     let (scope, statuses) = rule_columns(desired.todo_list_subscription.as_ref());
     let row = sqlx::query_as::<_, SettingsRow>(
         r"
-        INSERT INTO commit.silicon_notification_settings (
+        INSERT INTO commit.notification_settings (
             organization_id,
-            silicon_principal_id,
+            principal_id,
             webhook_url,
             todo_list_scope,
             todo_list_statuses
@@ -174,7 +174,7 @@ pub(crate) async fn insert_settings(
     .bind(statuses)
     .fetch_one(connection)
     .await?;
-    row.into_domain(&actor.actor.id)
+    row.into_domain()
 }
 
 /// Replaces a locked Silicon-level resource and advances its version once.
@@ -187,12 +187,12 @@ pub(crate) async fn update_settings(
     let (scope, statuses) = rule_columns(desired.todo_list_subscription.as_ref());
     let row = sqlx::query_as::<_, SettingsRow>(
         r"
-        UPDATE commit.silicon_notification_settings
+        UPDATE commit.notification_settings
            SET webhook_url = $3,
                todo_list_scope = $4::commit.notification_scope,
                todo_list_statuses = $5
          WHERE organization_id = $1
-           AND silicon_principal_id = $2
+           AND principal_id = $2
            AND version = $6
         RETURNING webhook_url,
                   todo_list_scope,
@@ -209,7 +209,7 @@ pub(crate) async fn update_settings(
     .bind(current_version.get())
     .fetch_optional(connection)
     .await?;
-    row.map(|row| row.into_domain(&actor.actor.id)).transpose()
+    row.map(SettingsRow::into_domain).transpose()
 }
 
 /// Reads the active todo assignment needed by subscription authorization.
@@ -286,7 +286,7 @@ pub(crate) async fn insert_todo_subscription(
         r"
         INSERT INTO commit.todo_notification_subscriptions (
             organization_id,
-            silicon_principal_id,
+            principal_id,
             todo_id,
             scope,
             statuses
@@ -320,7 +320,7 @@ pub(crate) async fn update_todo_subscription(
            SET scope = $4::commit.notification_scope,
                statuses = $5
          WHERE organization_id = $1
-           AND silicon_principal_id = $2
+           AND principal_id = $2
            AND todo_id = $3
            AND version = $6
         RETURNING todo_id, scope, statuses, version, updated_at
@@ -399,9 +399,9 @@ const SETTINGS_SELECT: &str = r"
            settings.todo_list_statuses,
            settings.version,
            settings.updated_at
-      FROM commit.silicon_notification_settings AS settings
+      FROM commit.notification_settings AS settings
      WHERE settings.organization_id = $1
-       AND settings.silicon_principal_id = $2
+       AND settings.principal_id = $2
 ";
 
 const TODO_TARGET_SELECT: &str = r"
@@ -421,7 +421,7 @@ const TODO_SUBSCRIPTION_SELECT: &str = r"
            subscription.updated_at
       FROM commit.todo_notification_subscriptions AS subscription
      WHERE subscription.organization_id = $1
-       AND subscription.silicon_principal_id = $2
+       AND subscription.principal_id = $2
        AND subscription.todo_id = $3
 ";
 
@@ -435,10 +435,10 @@ struct SettingsRow {
 }
 
 impl SettingsRow {
-    fn into_domain(self, actor_id: &ActorId) -> Result<NotificationSettings, AppError> {
+    fn into_domain(self) -> Result<NotificationSettings, AppError> {
         let webhook_url = self
             .webhook_url
-            .map(|value| WebhookUrl::from_persisted(value, actor_id))
+            .map(WebhookUrl::from_persisted)
             .transpose()
             .map_err(corrupt_persisted_data)?;
         let todo_list_subscription = persisted_rule(self.todo_list_scope, self.todo_list_statuses)?;
@@ -492,14 +492,13 @@ struct EffectiveRoutingRow {
 impl EffectiveRoutingRow {
     fn into_snapshot(
         self,
-        todo: &Todo,
         resulting_status: Option<TodoStatus>,
     ) -> Result<Option<HookRoutingSnapshot>, AppError> {
         let Some(webhook_url) = self.webhook_url else {
             return Ok(None);
         };
-        let webhook_url = WebhookUrl::from_persisted(webhook_url, &todo.assigned_by.id)
-            .map_err(corrupt_persisted_data)?;
+        let webhook_url =
+            WebhookUrl::from_persisted(webhook_url).map_err(corrupt_persisted_data)?;
         let destination_version = persisted_version(self.destination_version)?;
         let list_rule = persisted_rule(self.todo_list_scope, self.todo_list_statuses)?;
         let todo_rule = persisted_rule(self.todo_scope, self.todo_statuses.unwrap_or_default())?;

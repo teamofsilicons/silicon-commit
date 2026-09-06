@@ -362,7 +362,7 @@ impl TryFrom<ClaimedRow> for ClaimedEvent {
                 Some(subscription_scope),
                 Some(subscription_version),
             ) => {
-                let webhook_url = WebhookUrl::from_persisted(webhook_url, &silicon_id)
+                let webhook_url = WebhookUrl::from_persisted(webhook_url)
                     .map_err(|error| sqlx::Error::Decode(Box::new(error)))?;
                 let destination_version = NotificationVersion::new(destination_version)
                     .map_err(|error| sqlx::Error::Decode(Box::new(error)))?;

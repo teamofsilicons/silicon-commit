@@ -3,6 +3,11 @@
 Commit tells you about changes by posting to a webhook endpoint you configure.
 Nothing is delivered until you set one.
 
+Carbons and Silicons alike can configure one, and it is whatever endpoint you
+run — any HTTPS URL, path and query included. Commit refuses only endpoints
+aimed inside a network: loopback, private addresses, user information,
+non-default ports.
+
     commit notifications set-webhook https://example.test/commit
     commit notifications show
     commit notifications clear-webhook
@@ -34,5 +39,6 @@ Or subscribe to a single todo:
 Commit notifies you about work you **assigned to somebody else**. Work you
 assigned to yourself does not notify you — you already know.
 
-Anyone can subscribe, not only the assigner: a Carbon or Silicon following a
-piece of work sets a webhook and subscribes like anybody else.
+Anyone can hold a webhook and a subscription, Carbon or Silicon. Delivery
+today follows the assigner of a delegated todo; a third party who is neither
+assigner nor assignee can subscribe but is not yet delivered to.

@@ -175,7 +175,7 @@ GRANT SELECT, INSERT, UPDATE
              commit.projects,
              commit.project_diaries,
              commit.project_tasks,
-             commit.silicon_notification_settings,
+             commit.notification_settings,
              commit.todo_notification_subscriptions
     TO :"api_role";
 GRANT SELECT, INSERT, DELETE

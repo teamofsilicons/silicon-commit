@@ -54,7 +54,7 @@ impl NotificationSettingsService {
     ) -> Result<NotificationSettings, AppError> {
         authorize_silicon(actor)?;
         validate_request_id(request_id)?;
-        let desired = request.validate(&actor.actor.id).map_err(AppError::from)?;
+        let desired = request.validate().map_err(AppError::from)?;
 
         let mut transaction = self.pool.begin().await?;
         store::lock_actor_notifications(
