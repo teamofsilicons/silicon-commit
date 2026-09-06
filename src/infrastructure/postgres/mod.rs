@@ -25,6 +25,27 @@ pub async fn assert_identity_consistency(
     identity_projection::assert_consistent(pool, actor).await
 }
 
+/// Records the acting identity so tenant-scoped rows can reference it.
+///
+/// Most writes reach the projection through their own repository. An operation
+/// that creates the very first row for an organization — creating a testing
+/// environment, for instance — has to establish it explicitly, in the same
+/// transaction, or its tenant foreign key has nothing to point at.
+///
+/// # Errors
+///
+/// Returns an error when the identity contradicts retained history.
+pub async fn ensure_identity_projection(
+    connection: &mut sqlx::PgConnection,
+    organization_id: crate::domain::OrganizationId,
+    org_id: &crate::domain::PublicOrganizationId,
+    membership_id: uuid::Uuid,
+    actor: &crate::domain::Actor,
+) -> Result<(), crate::error::AppError> {
+    identity_projection::persist_identity(connection, organization_id, org_id, membership_id, actor)
+        .await
+}
+
 /// Applies one authenticated observation of an IAM membership to Commit's
 /// local directory.
 ///

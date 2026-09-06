@@ -1,0 +1,37 @@
+[package]
+name = "silicon-commit-cli"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.98"
+license = "LicenseRef-Proprietary"
+description = "Silicon Commit command line client"
+readme = "README.md"
+repository = "https://github.com/teamofsilicons/silicon-commit"
+
+[[bin]]
+name = "commit"
+path = "src/main.rs"
+
+[dependencies]
+silicon-commit-client = { path = "../client", version = "0.1.0" }
+anyhow = "1.0.100"
+clap = { version = "4.5", features = ["derive", "env", "wrap_help"] }
+semver = "1"
+serde = { version = "1.0.228", features = ["derive"] }
+serde_json = "1.0.145"
+time = { version = "0.3.55", features = ["formatting", "local-offset", "parsing"] }
+tokio = { version = "1.53.1", features = ["macros", "process", "rt-multi-thread", "time"] }
+uuid = { version = "1.26.0", features = ["v4"] }
+
+[lints.rust]
+missing_docs = "warn"
+unsafe_code = "forbid"
+
+[lints.clippy]
+all = { level = "warn", priority = -1 }
+pedantic = { level = "warn", priority = -1 }
+expect_used = "deny"
+unwrap_used = "deny"
+todo = "deny"
+unimplemented = "deny"
+too_many_lines = "allow"

@@ -111,6 +111,31 @@ impl TestingRegistry {
             .transpose()?;
         let root_ciphertext = self.encrypt(environment_id, "root-key", &root_key)?;
 
+        let mut transaction = self.production().begin().await?;
+        // The control record is tenant-scoped, so the organization must be
+        // projected before it can be referenced. A brand-new organization
+        // whose very first action is creating a testing environment has no
+        // projection yet.
+        postgres::ensure_identity_projection(
+            &mut transaction,
+            crate::domain::OrganizationId::from_uuid(input.organization_id),
+            &input.org_id.parse().map_err(|_| AppError::BadRequest {
+                code: "invalid_org_id".into(),
+            })?,
+            input.creator_membership_id,
+            &crate::domain::Actor::new(
+                crate::domain::PrincipalId::from_uuid(input.creator_principal_id),
+                input.creator_actor_type,
+                input
+                    .creator_actor_id
+                    .parse()
+                    .map_err(|_| AppError::BadRequest {
+                        code: "invalid_actor_id".into(),
+                    })?,
+            ),
+        )
+        .await?;
+
         let environment: TestingEnvironment = sqlx::query_as(
             r#"
             INSERT INTO commit.testing_environments (
@@ -152,8 +177,9 @@ impl TestingRegistry {
         .bind(input.iam_webhook_key_version)
         .bind(digest.as_slice())
         .bind(&root_ciphertext)
-        .fetch_one(self.production())
+        .fetch_one(&mut *transaction)
         .await?;
+        transaction.commit().await?;
 
         // An environment must be empty and usable the moment it is returned,
         // so the schema is built before the caller ever sees the key.
@@ -836,6 +862,8 @@ pub struct CreateEnvironment {
     pub org_id: String,
     /// Creating membership.
     pub creator_membership_id: Uuid,
+    /// Creating principal's IAM UUID.
+    pub creator_principal_id: Uuid,
     /// Creating actor's kind.
     pub creator_actor_type: crate::domain::ActorType,
     /// Creating actor's public handle.

@@ -1,0 +1,31 @@
+[package]
+name = "silicon-commit-client"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.98"
+license = "LicenseRef-Proprietary"
+description = "Stateless typed HTTP client for Silicon Commit"
+readme = "README.md"
+repository = "https://github.com/teamofsilicons/silicon-commit"
+
+[dependencies]
+reqwest = { version = "0.13.4", default-features = false, features = ["json", "query", "rustls"] }
+serde = { version = "1.0.228", features = ["derive"] }
+serde_json = "1.0.145"
+thiserror = "2.0.17"
+time = { version = "0.3.55", features = ["formatting", "parsing", "serde"] }
+url = { version = "2.5.7", features = ["serde"] }
+uuid = { version = "1.26.0", features = ["serde", "v4"] }
+
+[lints.rust]
+missing_docs = "warn"
+unsafe_code = "forbid"
+
+[lints.clippy]
+all = { level = "warn", priority = -1 }
+pedantic = { level = "warn", priority = -1 }
+expect_used = "deny"
+unwrap_used = "deny"
+todo = "deny"
+unimplemented = "deny"
+module_name_repetitions = "allow"

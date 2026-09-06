@@ -289,11 +289,29 @@ async fn idle_environments_are_deleted_and_expired_ones_purged() -> anyhow::Resu
     Ok(())
 }
 
+/// One creator per organization.
+///
+/// The same handle backed by a different principal is an identity
+/// contradiction, and Commit refuses it — so a fixture that wants two
+/// environments in one organization must keep the creator stable.
+fn creator(organization_id: Uuid) -> (Uuid, Uuid) {
+    let bytes = organization_id.as_bytes();
+    let mut membership = *bytes;
+    membership[0] ^= 0x11;
+    let mut principal = *bytes;
+    principal[0] ^= 0x22;
+    (Uuid::from_bytes(membership), Uuid::from_bytes(principal))
+}
+
 fn environment_input(organization_id: Uuid, name: &str) -> CreateEnvironment {
+    let (membership_id, principal_id) = creator(organization_id);
     CreateEnvironment {
         organization_id,
-        org_id: "acme".to_owned(),
-        creator_membership_id: Uuid::now_v7(),
+        // The harness seeds this exact handle; a different one is a genuine
+        // identity contradiction and is refused.
+        org_id: org_handle(organization_id),
+        creator_membership_id: membership_id,
+        creator_principal_id: principal_id,
         creator_actor_type: ActorType::Carbon,
         creator_actor_id: "ada:acme".to_owned(),
         name: name.to_owned(),
@@ -341,7 +359,7 @@ async fn harness() -> anyhow::Result<Option<(PgPool, TestingRegistry, Uuid)>> {
          VALUES ($1, $2)",
     )
     .bind(organization_id)
-    .bind(format!("acme-{}", organization_id.simple()))
+    .bind(org_handle(organization_id))
     .execute(&production)
     .await?;
 
@@ -356,6 +374,11 @@ async fn harness() -> anyhow::Result<Option<(PgPool, TestingRegistry, Uuid)>> {
             .map_err(|_| anyhow::anyhow!("testing settings are unusable"))?;
 
     Ok(Some((production, registry, organization_id)))
+}
+
+/// The public handle the harness projects for one organization UUID.
+fn org_handle(organization_id: Uuid) -> String {
+    format!("acme-{}", organization_id.simple())
 }
 
 async fn testing_pool() -> anyhow::Result<PgPool> {

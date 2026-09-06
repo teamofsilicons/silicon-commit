@@ -1,3 +1,7 @@
+[workspace]
+members = [".", "crates/client", "crates/cli"]
+resolver = "3"
+
 [package]
 name = "silicon-commit"
 version = "0.1.0"

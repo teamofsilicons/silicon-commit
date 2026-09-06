@@ -282,13 +282,17 @@ impl AppState {
 
     /// Borrows the testing registry, or reports the feature as absent.
     pub(crate) fn testing_registry(&self) -> Result<&crate::testing::TestingRegistry, AppError> {
-        self.testing.as_deref().ok_or(AppError::NotFound)
+        self.testing.as_deref().ok_or_else(|| AppError::BadRequest {
+            code: "testing_environments_unavailable".into(),
+        })
     }
 
     /// Borrows the IAM adapter, or reports that this deployment has no IAM
     /// session bridge because it runs on trusted headers.
     pub(crate) fn iam(&self) -> Result<&IamClient, AppError> {
-        self.iam.as_deref().ok_or(AppError::NotFound)
+        self.iam.as_deref().ok_or_else(|| AppError::BadRequest {
+            code: "iam_sessions_unavailable".into(),
+        })
     }
 
     /// Borrows the IAM adapter for a session exchange.

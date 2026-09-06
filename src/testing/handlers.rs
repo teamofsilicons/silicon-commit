@@ -90,6 +90,7 @@ pub(crate) async fn create(
             organization_id: actor.organization_id.into_uuid(),
             org_id: actor.org_id.as_str().to_owned(),
             creator_membership_id: actor.membership_id,
+            creator_principal_id: actor.actor.principal_id.into_uuid(),
             creator_actor_type: actor.actor.actor_type,
             creator_actor_id: actor.actor.id.as_str().to_owned(),
             name: input.name,
