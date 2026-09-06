@@ -29,8 +29,30 @@ pub struct Settings {
     pub limits: LimitSettings,
     /// Durable outbox processing policy.
     pub worker: WorkerSettings,
+    /// Testing-environment policy, absent when the feature is not configured.
+    pub testing: Option<TestingSettings>,
     /// Structured tracing filter.
     pub log_filter: String,
+}
+
+/// Testing-environment configuration.
+///
+/// Test data never shares a database with production. `database` points at the
+/// separate testing database in which each environment owns a private schema.
+#[derive(Clone, Debug)]
+pub struct TestingSettings {
+    /// Pool configuration for the shared testing database.
+    pub database: DatabaseSettings,
+    /// 32-byte key, base64-encoded, that wraps every stored test secret.
+    pub encryption_key: SecretString,
+    /// Idle period after which an environment is deleted automatically.
+    pub idle_deletion_after: Duration,
+    /// Recovery window between deletion and permanent purge.
+    pub purge_after: Duration,
+    /// Maximum projects one environment may hold.
+    pub max_projects: NonZeroUsize,
+    /// Maximum todos one environment may hold.
+    pub max_todos: NonZeroUsize,
 }
 
 /// Minimal settings accepted by the privileged migration command.
@@ -287,6 +309,8 @@ impl Settings {
         };
         validate_worker_settings(&limits, &worker, integrations.request_timeout)?;
 
+        let testing = load_testing(environment)?;
+
         Ok(Self {
             runtime_profile,
             environment,
@@ -295,6 +319,7 @@ impl Settings {
             integrations,
             limits,
             worker,
+            testing,
             log_filter: value_or("COMMIT_LOG", "silicon_commit=info,tower_http=info"),
         })
     }
@@ -575,6 +600,40 @@ impl MigrationSettings {
             log_filter: value_or("COMMIT_LOG", "silicon_commit=info"),
         })
     }
+}
+
+/// Loads testing-environment settings, which are absent unless a separate
+/// testing database is configured.
+///
+/// Test data never shares a database with production, so the feature stays off
+/// until `COMMIT_TESTING_DATABASE_URL` names one.
+fn load_testing(environment: RuntimeEnvironment) -> Result<Option<TestingSettings>, SettingsError> {
+    let Some(url) = optional("COMMIT_TESTING_DATABASE_URL") else {
+        return Ok(None);
+    };
+    validate_database_transport(environment, &url, "COMMIT_TESTING_DATABASE_URL")?;
+    let encryption_key = optional_secret("COMMIT_TESTING_ENCRYPTION_KEY")
+        .ok_or(SettingsError::Missing("COMMIT_TESTING_ENCRYPTION_KEY"))?;
+    let database = DatabaseSettings {
+        url: SecretString::from(url),
+        max_connections: parse_or("COMMIT_TESTING_DATABASE_MAX_CONNECTIONS", "8")?,
+        min_connections: 0,
+        acquire_timeout: duration_secs("COMMIT_DATABASE_ACQUIRE_TIMEOUT_SECONDS", 3)?,
+        statement_timeout: duration_secs("COMMIT_TESTING_STATEMENT_TIMEOUT_SECONDS", 30)?,
+    };
+    validate_i64_quantity(
+        "COMMIT_TESTING_STATEMENT_TIMEOUT_SECONDS",
+        database.statement_timeout.as_millis(),
+    )?;
+
+    Ok(Some(TestingSettings {
+        database,
+        encryption_key,
+        idle_deletion_after: duration_secs("COMMIT_TESTING_IDLE_DELETION_SECONDS", 1_296_000)?,
+        purge_after: duration_secs("COMMIT_TESTING_PURGE_SECONDS", 2_592_000)?,
+        max_projects: parse_or("COMMIT_TESTING_MAX_PROJECTS", "10")?,
+        max_todos: parse_or("COMMIT_TESTING_MAX_TODOS", "100")?,
+    }))
 }
 
 impl DatabaseSettings {

@@ -13,6 +13,7 @@ use axum::{
 use serde::de::DeserializeOwned;
 
 use crate::{
+    api::AppState,
     application::idempotency::IdempotencyKey,
     domain::{ExpectedDiaryVersion, ExpectedNotificationVersion},
     error::AppError,
@@ -255,6 +256,30 @@ fn parse_strong_integer_etag(raw: &str, allow_zero: bool) -> Result<u64, AppErro
         code: "invalid_if_match".into(),
     })?;
     Ok(version)
+}
+
+/// Selects the plane a request runs in: production, or one testing
+/// environment.
+///
+/// Every product route takes its state through this extractor, so a request
+/// carrying a testing root key reaches exactly the same handlers, backed by
+/// the environment's own database schema and IAM plane. That is what makes a
+/// testing environment a replica rather than a parallel implementation.
+pub struct Plane(pub AppState);
+
+impl FromRequestParts<AppState> for Plane {
+    type Rejection = AppError;
+
+    async fn from_request_parts(
+        parts: &mut Parts,
+        state: &AppState,
+    ) -> Result<Self, Self::Rejection> {
+        let Some(key) = crate::api::testing_key(&parts.headers)? else {
+            return Ok(Self(state.clone()));
+        };
+        let registry = state.testing_registry()?;
+        Ok(Self(registry.runtime_for_key(state, &key).await?))
+    }
 }
 
 #[cfg(test)]

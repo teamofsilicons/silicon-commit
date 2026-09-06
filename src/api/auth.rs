@@ -64,6 +64,20 @@ pub mod action {
     pub const PROJECT_COMPLETION_CREATE: &str = "commit.project_completion.create";
     /// Read the caller's own IAM identity and effective authority.
     pub const AUTH_ME: &str = "commit.auth.me";
+    /// Create a testing environment.
+    pub const TESTING_ENVIRONMENTS_CREATE: &str = "commit.testing_environments.create";
+    /// List the organization's testing environments.
+    pub const TESTING_ENVIRONMENTS_LIST: &str = "commit.testing_environments.list";
+    /// Read one testing environment.
+    pub const TESTING_ENVIRONMENTS_READ: &str = "commit.testing_environments.read";
+    /// Disclose a testing environment's root key.
+    pub const TESTING_ENVIRONMENTS_KEY_READ: &str = "commit.testing_environments.key_read";
+    /// Rotate a testing environment's root key.
+    pub const TESTING_ENVIRONMENTS_KEY_ROTATE: &str = "commit.testing_environments.key_rotate";
+    /// Delete a testing environment.
+    pub const TESTING_ENVIRONMENTS_DELETE: &str = "commit.testing_environments.delete";
+    /// Restore a deleted testing environment.
+    pub const TESTING_ENVIRONMENTS_RESTORE: &str = "commit.testing_environments.restore";
 }
 
 /// Parses authentication headers under the configured runtime safety mode.

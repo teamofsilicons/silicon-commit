@@ -116,14 +116,12 @@ impl CapabilitySet {
         Ok(Self(capabilities))
     }
 
-    /// Reports whether IAM explicitly granted a capability.
-    #[must_use]
     /// Iterates the validated capability names in sorted order.
     pub fn names(&self) -> impl Iterator<Item = &str> {
         self.0.iter().map(String::as_str)
     }
 
-    /// Reports whether the set grants one exact capability.
+    /// Reports whether IAM explicitly granted a capability.
     #[must_use]
     pub fn contains(&self, capability: &str) -> bool {
         self.0.contains(capability)

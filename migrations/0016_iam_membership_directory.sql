@@ -95,3 +95,8 @@ COMMENT ON COLUMN commit.iam_event_receipts.applied IS
     'False when the event was authentic but carried nothing Commit projects.';
 
 CREATE INDEX iam_event_receipts_retention ON commit.iam_event_receipts (received_at);
+
+-- Every migration closes the objects it creates: a schema-wide revoke ran once,
+-- at the privilege baseline, and does not reach a table created afterwards.
+REVOKE ALL ON TABLE commit.iam_event_receipts FROM PUBLIC;
+REVOKE ALL ON FUNCTION commit_private.prevent_actor_projection_identity_change() FROM PUBLIC;

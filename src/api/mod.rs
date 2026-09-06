@@ -57,6 +57,49 @@ const REQUEST_ID_HEADER: HeaderName = HeaderName::from_static("x-request-id");
 const IDEMPOTENCY_REPLAYED_HEADER: HeaderName = HeaderName::from_static("idempotency-replayed");
 const MAX_REQUEST_ID_BYTES: usize = 128;
 
+/// Header carrying a testing environment's root key.
+pub const TESTING_KEY_HEADER: &str = "x-commit-test-key";
+
+/// A resource whose count a testing environment caps.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum TestingResource {
+    /// Todos.
+    Todo,
+    /// Projects.
+    Project,
+}
+
+/// Caps that apply only inside a testing environment.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct TestingContext {
+    /// The environment this state serves.
+    pub environment_id: Uuid,
+    /// Maximum projects the environment may hold.
+    pub max_projects: usize,
+    /// Maximum todos the environment may hold.
+    pub max_todos: usize,
+}
+
+/// Reads the testing root key from a request, if one was presented.
+///
+/// # Errors
+///
+/// Returns an error when the header is present more than once or is not a
+/// valid header value.
+pub(crate) fn testing_key(headers: &HeaderMap) -> Result<Option<secrecy::SecretString>, AppError> {
+    let mut values = headers.get_all(TESTING_KEY_HEADER).iter();
+    let Some(value) = values.next() else {
+        return Ok(None);
+    };
+    if values.next().is_some() {
+        return Err(AppError::BadRequest {
+            code: "duplicate_test_key_header".into(),
+        });
+    }
+    let value = value.to_str().map_err(|_| AppError::Unauthenticated)?;
+    Ok(Some(secrecy::SecretString::from(value.to_owned())))
+}
+
 /// Immutable dependencies shared by all request handlers.
 #[derive(Clone)]
 pub struct AppState {
@@ -67,6 +110,10 @@ pub struct AppState {
     pub(crate) notifications: Arc<NotificationSettingsService>,
     /// The official-SDK IAM adapter, absent only under trusted-header mode.
     pub(crate) iam: Option<Arc<IamClient>>,
+    /// Testing-environment registry, absent when the feature is unconfigured.
+    pub(crate) testing: Option<Arc<crate::testing::TestingRegistry>>,
+    /// Set only on a state that *is* a testing environment.
+    pub(crate) testing_context: Option<TestingContext>,
     authentication_mode: AuthenticationMode,
     public_base_url: Url,
 }
@@ -95,6 +142,8 @@ impl AppState {
             projects,
             notifications,
             iam,
+            testing: None,
+            testing_context: None,
             authentication_mode,
             public_base_url: normalized_base_url(public_base_url),
         }
@@ -161,6 +210,79 @@ impl AppState {
             integrations.iam.mode,
             settings.server.public_base_url.clone(),
         ))
+    }
+
+    /// Attaches the testing-environment registry.
+    #[must_use]
+    pub fn with_testing(mut self, registry: Arc<crate::testing::TestingRegistry>) -> Self {
+        self.testing = Some(registry);
+        self
+    }
+
+    /// Derives the state that serves one testing environment.
+    ///
+    /// The result carries the environment's own pool, services, and IAM plane,
+    /// and deliberately carries no registry: a testing environment cannot
+    /// create or select another testing environment.
+    #[must_use]
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn for_testing_environment(
+        &self,
+        pool: PgPool,
+        identity: Arc<dyn IdentityProvider>,
+        todos: Arc<TodoService>,
+        projects: Arc<ProjectService>,
+        notifications: Arc<NotificationSettingsService>,
+        iam: Arc<IamClient>,
+        context: TestingContext,
+    ) -> Self {
+        Self {
+            pool,
+            identity,
+            todos,
+            projects,
+            notifications,
+            iam: Some(iam),
+            testing: None,
+            testing_context: Some(context),
+            authentication_mode: AuthenticationMode::Iam,
+            public_base_url: self.public_base_url.clone(),
+        }
+    }
+
+    /// Refuses a create that would exceed a testing environment's cap.
+    ///
+    /// The caps exist only inside a testing environment, so the message says
+    /// so explicitly rather than reading like a product limit.
+    pub(crate) async fn enforce_testing_capacity(
+        &self,
+        resource: TestingResource,
+    ) -> Result<(), AppError> {
+        let Some(context) = self.testing_context else {
+            return Ok(());
+        };
+        let (table, cap) = match resource {
+            TestingResource::Todo => ("todos", context.max_todos),
+            TestingResource::Project => ("projects", context.max_projects),
+        };
+        // The pool's search_path is the environment's own schema, so the
+        // unqualified name resolves to that environment's table.
+        let statement = match resource {
+            TestingResource::Todo => "SELECT count(*) FROM todos",
+            TestingResource::Project => "SELECT count(*) FROM projects",
+        };
+        let existing: i64 = sqlx::query_scalar(statement).fetch_one(&self.pool).await?;
+        if usize::try_from(existing).unwrap_or(usize::MAX) >= cap {
+            return Err(AppError::Conflict {
+                code: format!("testing_environment_{table}_limit").into(),
+            });
+        }
+        Ok(())
+    }
+
+    /// Borrows the testing registry, or reports the feature as absent.
+    pub(crate) fn testing_registry(&self) -> Result<&crate::testing::TestingRegistry, AppError> {
+        self.testing.as_deref().ok_or(AppError::NotFound)
     }
 
     /// Borrows the IAM adapter, or reports that this deployment has no IAM
@@ -231,8 +353,15 @@ pub enum ApiBuildError {
 /// Returns an error when dependency composition, PostgreSQL connection, socket
 /// binding, serving, or graceful shutdown fails.
 pub async fn serve(settings: Settings) -> anyhow::Result<()> {
+    let settings = Arc::new(settings);
     let pool = postgres::connect(&settings.database, "silicon-commit-api").await?;
-    let state = AppState::from_settings(&settings, pool)?;
+    let mut state = AppState::from_settings(&settings, pool.clone())?;
+    if let Some(testing) = settings.testing.clone() {
+        let registry = crate::testing::TestingRegistry::new(pool, Arc::clone(&settings), testing)
+            .map_err(|_| anyhow::anyhow!("testing environment settings are unusable"))?;
+        state = state.with_testing(Arc::new(registry));
+        tracing::info!("testing environments enabled");
+    }
     let app = router(state, &settings.server)?;
     let listener = TcpListener::bind(settings.server.bind_addr).await?;
     let local_addr = listener.local_addr()?;
@@ -318,6 +447,30 @@ pub fn router(state: AppState, settings: &ServerSettings) -> Result<Router, ApiB
         .route(
             "/projects/{project_id}/completion",
             post(projects::complete),
+        )
+        .route(
+            "/testing/environments",
+            get(crate::testing::list).post(crate::testing::create),
+        )
+        .route(
+            "/testing/environments/{environment_id}",
+            get(crate::testing::get).delete(crate::testing::delete),
+        )
+        .route(
+            "/testing/environments/{environment_id}/key",
+            get(crate::testing::read_key),
+        )
+        .route(
+            "/testing/environments/{environment_id}/key/rotate",
+            post(crate::testing::rotate_key),
+        )
+        .route(
+            "/testing/environments/{environment_id}/clean",
+            post(crate::testing::clean),
+        )
+        .route(
+            "/testing/environments/{environment_id}/restore",
+            post(crate::testing::restore),
         );
 
     let sensitive_headers = [
@@ -328,6 +481,7 @@ pub fn router(state: AppState, settings: &ServerSettings) -> Result<Router, ApiB
         HeaderName::from_static("x-test-membership-id"),
         HeaderName::from_static("x-test-principal-id"),
         HeaderName::from_static("x-test-actor-id"),
+        HeaderName::from_static(TESTING_KEY_HEADER),
     ];
     let concurrency = Arc::new(Semaphore::new(settings.concurrency_limit));
     let product_api = Router::new()

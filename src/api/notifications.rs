@@ -2,7 +2,6 @@
 
 use axum::{
     Json,
-    extract::State,
     http::{HeaderMap, HeaderValue, header},
     response::{IntoResponse, Response},
 };
@@ -16,15 +15,14 @@ use crate::{
 };
 
 use super::{
-    AppState,
     auth::action,
-    extract::{NotificationIfMatch, StrictJson, StrictPath},
+    extract::{NotificationIfMatch, Plane, StrictJson, StrictPath},
     required_request_id,
 };
 
 /// `GET /api/v1/notification-settings`.
 pub(crate) async fn get_settings(
-    State(state): State<AppState>,
+    Plane(state): Plane,
     headers: HeaderMap,
 ) -> Result<Response, AppError> {
     let actor = state
@@ -36,7 +34,7 @@ pub(crate) async fn get_settings(
 
 /// `PUT /api/v1/notification-settings`.
 pub(crate) async fn replace_settings(
-    State(state): State<AppState>,
+    Plane(state): Plane,
     headers: HeaderMap,
     NotificationIfMatch(expected_version): NotificationIfMatch,
     StrictJson(input): StrictJson<NotificationSettingsUpdate>,
@@ -54,7 +52,7 @@ pub(crate) async fn replace_settings(
 
 /// `GET /api/v1/todos/{todo_id}/notification-subscription`.
 pub(crate) async fn get_todo_subscription(
-    State(state): State<AppState>,
+    Plane(state): Plane,
     headers: HeaderMap,
     StrictPath(todo_id): StrictPath<TodoId>,
 ) -> Result<Response, AppError> {
@@ -71,7 +69,7 @@ pub(crate) async fn get_todo_subscription(
 
 /// `PUT /api/v1/todos/{todo_id}/notification-subscription`.
 pub(crate) async fn replace_todo_subscription(
-    State(state): State<AppState>,
+    Plane(state): Plane,
     headers: HeaderMap,
     StrictPath(todo_id): StrictPath<TodoId>,
     NotificationIfMatch(expected_version): NotificationIfMatch,

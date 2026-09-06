@@ -98,10 +98,35 @@ pub async fn connect_migrator(
     connect_with_search_path(settings, application_name, "public,pg_catalog").await
 }
 
+/// Creates a pool whose sessions resolve unqualified names in `schema` first.
+///
+/// Testing environments use this to bind one pool to one environment's private
+/// schema, so the very same repository SQL runs against the environment's own
+/// tables.
+///
+/// # Errors
+///
+/// Returns an error under the same conditions as [`connect`].
+pub async fn connect_schema(
+    settings: &DatabaseSettings,
+    application_name: &str,
+    schema: &str,
+) -> anyhow::Result<PgPool> {
+    connect_with_owned_search_path(settings, application_name, format!("{schema},pg_catalog")).await
+}
+
 async fn connect_with_search_path(
     settings: &DatabaseSettings,
     application_name: &str,
     search_path: &'static str,
+) -> anyhow::Result<PgPool> {
+    connect_with_owned_search_path(settings, application_name, search_path.to_owned()).await
+}
+
+async fn connect_with_owned_search_path(
+    settings: &DatabaseSettings,
+    application_name: &str,
+    search_path: String,
 ) -> anyhow::Result<PgPool> {
     let options = PgConnectOptions::from_str(settings.url.expose_secret())?
         .application_name(application_name);
@@ -115,6 +140,7 @@ async fn connect_with_search_path(
         .max_lifetime(Some(std::time::Duration::from_mins(30)))
         .test_before_acquire(true)
         .after_connect(move |connection, _metadata| {
+            let search_path = search_path.clone();
             Box::pin(async move {
                 sqlx::query("SELECT set_config('timezone', 'UTC', false)")
                     .execute(&mut *connection)

@@ -4,7 +4,6 @@ use std::str::FromStr as _;
 
 use axum::{
     Json,
-    extract::State,
     http::{HeaderMap, HeaderValue, header},
     response::{IntoResponse, Response},
 };
@@ -21,15 +20,14 @@ use crate::{
 };
 
 use super::{
-    AppState,
     auth::action,
-    extract::{Idempotency, IfMatch, StrictJson, StrictPath, StrictQuery},
+    extract::{Idempotency, IfMatch, Plane, StrictJson, StrictPath, StrictQuery},
     mutation_response, required_request_id,
 };
 
 /// `GET /api/v1/projects`.
 pub(crate) async fn list(
-    State(state): State<AppState>,
+    Plane(state): Plane,
     headers: HeaderMap,
     StrictQuery(query): StrictQuery<ProjectQuery>,
 ) -> Result<Json<crate::domain::ProjectPage>, AppError> {
@@ -41,13 +39,16 @@ pub(crate) async fn list(
 
 /// `POST /api/v1/projects`.
 pub(crate) async fn create(
-    State(state): State<AppState>,
+    Plane(state): Plane,
     headers: HeaderMap,
     Idempotency(key): Idempotency,
     StrictJson(input): StrictJson<ProjectCreate>,
 ) -> Result<Response, AppError> {
     let actor = state
         .authenticate(&headers, action::PROJECTS_CREATE, None)
+        .await?;
+    state
+        .enforce_testing_capacity(super::TestingResource::Project)
         .await?;
     let request_id = required_request_id()?;
     let mutation = state
@@ -60,7 +61,7 @@ pub(crate) async fn create(
 
 /// `GET /api/v1/projects/{project_id}`.
 pub(crate) async fn get(
-    State(state): State<AppState>,
+    Plane(state): Plane,
     headers: HeaderMap,
     StrictPath(raw_locator): StrictPath<String>,
 ) -> Result<Json<crate::domain::Project>, AppError> {
@@ -73,7 +74,7 @@ pub(crate) async fn get(
 
 /// `PATCH /api/v1/projects/{project_id}`.
 pub(crate) async fn update(
-    State(state): State<AppState>,
+    Plane(state): Plane,
     headers: HeaderMap,
     StrictPath(raw_locator): StrictPath<String>,
     Idempotency(key): Idempotency,
@@ -93,7 +94,7 @@ pub(crate) async fn update(
 
 /// `GET /api/v1/projects/{project_id}/diary`.
 pub(crate) async fn get_diary(
-    State(state): State<AppState>,
+    Plane(state): Plane,
     headers: HeaderMap,
     StrictPath(raw_locator): StrictPath<String>,
 ) -> Result<Response, AppError> {
@@ -107,7 +108,7 @@ pub(crate) async fn get_diary(
 
 /// `PUT /api/v1/projects/{project_id}/diary`.
 pub(crate) async fn replace_diary(
-    State(state): State<AppState>,
+    Plane(state): Plane,
     headers: HeaderMap,
     StrictPath(raw_locator): StrictPath<String>,
     IfMatch(expected_version): IfMatch,
@@ -127,7 +128,7 @@ pub(crate) async fn replace_diary(
 
 /// `GET /api/v1/projects/{project_id}/tasks`.
 pub(crate) async fn list_tasks(
-    State(state): State<AppState>,
+    Plane(state): Plane,
     headers: HeaderMap,
     StrictPath(raw_locator): StrictPath<String>,
     StrictQuery(query): StrictQuery<CollectionQuery>,
@@ -145,7 +146,7 @@ pub(crate) async fn list_tasks(
 
 /// `POST /api/v1/projects/{project_id}/tasks`.
 pub(crate) async fn create_task(
-    State(state): State<AppState>,
+    Plane(state): Plane,
     headers: HeaderMap,
     StrictPath(raw_locator): StrictPath<String>,
     Idempotency(key): Idempotency,
@@ -166,7 +167,7 @@ pub(crate) async fn create_task(
 
 /// `PATCH /api/v1/projects/{project_id}/tasks/{task_id}`.
 pub(crate) async fn update_task(
-    State(state): State<AppState>,
+    Plane(state): Plane,
     headers: HeaderMap,
     StrictPath(path): StrictPath<TaskPath>,
     StrictJson(input): StrictJson<ProjectTaskPatch>,
@@ -186,7 +187,7 @@ pub(crate) async fn update_task(
 
 /// `POST /api/v1/projects/{project_id}/blockers`.
 pub(crate) async fn create_blocker(
-    State(state): State<AppState>,
+    Plane(state): Plane,
     headers: HeaderMap,
     StrictPath(raw_locator): StrictPath<String>,
     Idempotency(key): Idempotency,
@@ -206,7 +207,7 @@ pub(crate) async fn create_blocker(
 
 /// `POST /api/v1/projects/{project_id}/updates`.
 pub(crate) async fn create_update(
-    State(state): State<AppState>,
+    Plane(state): Plane,
     headers: HeaderMap,
     StrictPath(raw_locator): StrictPath<String>,
     Idempotency(key): Idempotency,
@@ -226,7 +227,7 @@ pub(crate) async fn create_update(
 
 /// `POST /api/v1/projects/{project_id}/completion`.
 pub(crate) async fn complete(
-    State(state): State<AppState>,
+    Plane(state): Plane,
     headers: HeaderMap,
     StrictPath(raw_locator): StrictPath<String>,
     Idempotency(key): Idempotency,

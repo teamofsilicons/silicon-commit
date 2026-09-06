@@ -6,7 +6,6 @@
 
 use axum::{
     Json,
-    extract::State,
     http::{HeaderMap, StatusCode, header},
     response::{IntoResponse as _, Response},
 };
@@ -20,9 +19,8 @@ use crate::{
 };
 
 use super::{
-    AppState,
     auth::action,
-    extract::{Idempotency, StrictJson},
+    extract::{Idempotency, Plane, StrictJson},
 };
 
 /// Login accepts only the short-lived token IAM issued for Commit.
@@ -72,7 +70,7 @@ pub struct SessionResponse {
 
 /// `POST /api/v1/auth/login`.
 pub(crate) async fn login(
-    State(state): State<AppState>,
+    Plane(state): Plane,
     Idempotency(key): Idempotency,
     StrictJson(input): StrictJson<LoginInput>,
 ) -> Result<Response, AppError> {
@@ -86,7 +84,7 @@ pub(crate) async fn login(
 
 /// `POST /api/v1/auth/refresh`.
 pub(crate) async fn refresh(
-    State(state): State<AppState>,
+    Plane(state): Plane,
     Idempotency(key): Idempotency,
     StrictJson(input): StrictJson<RefreshInput>,
 ) -> Result<Response, AppError> {
@@ -100,7 +98,7 @@ pub(crate) async fn refresh(
 
 /// `POST /api/v1/auth/logout`.
 pub(crate) async fn logout(
-    State(state): State<AppState>,
+    Plane(state): Plane,
     Idempotency(key): Idempotency,
     StrictJson(input): StrictJson<LogoutInput>,
 ) -> Result<Response, AppError> {
@@ -113,10 +111,7 @@ pub(crate) async fn logout(
 }
 
 /// `GET /api/v1/auth/me`.
-pub(crate) async fn me(
-    State(state): State<AppState>,
-    headers: HeaderMap,
-) -> Result<Response, AppError> {
+pub(crate) async fn me(Plane(state): Plane, headers: HeaderMap) -> Result<Response, AppError> {
     let actor = state.authenticate(&headers, action::AUTH_ME, None).await?;
     Ok((
         no_store(),

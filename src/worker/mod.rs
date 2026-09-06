@@ -28,6 +28,7 @@ pub async fn run(settings: Settings) -> anyhow::Result<()> {
         settings.runtime_profile == RuntimeProfile::Worker,
         "settings were not loaded for the worker process"
     );
+    let settings = Arc::new(settings);
     let pool = postgres::connect(&settings.database, "commit-worker").await?;
     let integrations = &settings.integrations;
     let hook = HookClient::new(
@@ -39,6 +40,15 @@ pub async fn run(settings: Settings) -> anyhow::Result<()> {
     let processor =
         outbox::OutboxProcessor::new(pool.clone(), Arc::new(hook), settings.worker.clone());
     let retention_policy = retention::RetentionPolicy::from(&settings.worker);
+    // Testing-environment retention shares the maintenance tick: idleness
+    // deletion and post-recovery purge are both time-driven, not event-driven.
+    let testing = match settings.testing.clone() {
+        Some(testing) => Some(Arc::new(
+            crate::testing::TestingRegistry::new(pool.clone(), Arc::clone(&settings), testing)
+                .map_err(|_| anyhow::anyhow!("testing environment settings are unusable"))?,
+        )),
+        None => None,
+    };
     let mut poll = interval(settings.worker.poll_interval);
     poll.set_missed_tick_behavior(MissedTickBehavior::Delay);
     let mut maintenance = interval(settings.worker.maintenance_interval);
@@ -69,7 +79,25 @@ pub async fn run(settings: Settings) -> anyhow::Result<()> {
             }
             _ = maintenance.tick(), if retention_jobs.is_empty() => {
                 let maintenance_pool = pool.clone();
+                let testing = testing.clone();
                 retention_jobs.spawn(async move {
+                    if let Some(registry) = testing {
+                        match registry.run_retention().await {
+                            Ok(outcome)
+                                if outcome.deleted_for_idleness > 0 || outcome.purged > 0 =>
+                            {
+                                info!(
+                                    deleted_for_idleness = outcome.deleted_for_idleness,
+                                    purged = outcome.purged,
+                                    "testing environment retention applied"
+                                );
+                            }
+                            Ok(_) => {}
+                            Err(error) => {
+                                error!(error = ?error, "testing environment retention failed");
+                            }
+                        }
+                    }
                     retention::run_cycle(&maintenance_pool, retention_policy).await
                 });
             }

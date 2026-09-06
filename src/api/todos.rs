@@ -7,21 +7,19 @@ use crate::{
 };
 use axum::{
     Json,
-    extract::State,
     http::{HeaderMap, StatusCode},
     response::Response,
 };
 
 use super::{
-    AppState,
     auth::action,
-    extract::{Idempotency, StrictJson, StrictPath, StrictQuery},
+    extract::{Idempotency, Plane, StrictJson, StrictPath, StrictQuery},
     mutation_response, required_request_id,
 };
 
 /// `GET /api/v1/todos`.
 pub(crate) async fn list(
-    State(state): State<AppState>,
+    Plane(state): Plane,
     headers: HeaderMap,
     StrictQuery(query): StrictQuery<TodoQuery>,
 ) -> Result<Json<crate::domain::TodoPage>, AppError> {
@@ -33,13 +31,16 @@ pub(crate) async fn list(
 
 /// `POST /api/v1/todos`.
 pub(crate) async fn create(
-    State(state): State<AppState>,
+    Plane(state): Plane,
     headers: HeaderMap,
     Idempotency(key): Idempotency,
     StrictJson(input): StrictJson<TodoCreate>,
 ) -> Result<Response, AppError> {
     let actor = state
         .authenticate(&headers, action::TODOS_CREATE, None)
+        .await?;
+    state
+        .enforce_testing_capacity(super::TestingResource::Todo)
         .await?;
     let request_id = required_request_id()?;
     let mutation = state.todos.create(&actor, input, key, &request_id).await?;
@@ -49,7 +50,7 @@ pub(crate) async fn create(
 
 /// `GET /api/v1/todos/{todo_id}`.
 pub(crate) async fn get(
-    State(state): State<AppState>,
+    Plane(state): Plane,
     headers: HeaderMap,
     StrictPath(todo_id): StrictPath<TodoId>,
 ) -> Result<Json<crate::domain::Todo>, AppError> {
@@ -62,7 +63,7 @@ pub(crate) async fn get(
 
 /// `PATCH /api/v1/todos/{todo_id}`.
 pub(crate) async fn update(
-    State(state): State<AppState>,
+    Plane(state): Plane,
     headers: HeaderMap,
     StrictPath(todo_id): StrictPath<TodoId>,
     Idempotency(key): Idempotency,
@@ -82,7 +83,7 @@ pub(crate) async fn update(
 
 /// `DELETE /api/v1/todos/{todo_id}`.
 pub(crate) async fn delete(
-    State(state): State<AppState>,
+    Plane(state): Plane,
     headers: HeaderMap,
     StrictPath(todo_id): StrictPath<TodoId>,
 ) -> Result<StatusCode, AppError> {
@@ -97,7 +98,7 @@ pub(crate) async fn delete(
 
 /// `GET /api/v1/todos/{todo_id}/notes`.
 pub(crate) async fn list_notes(
-    State(state): State<AppState>,
+    Plane(state): Plane,
     headers: HeaderMap,
     StrictPath(todo_id): StrictPath<TodoId>,
     StrictQuery(query): StrictQuery<CollectionQuery>,
@@ -115,7 +116,7 @@ pub(crate) async fn list_notes(
 
 /// `POST /api/v1/todos/{todo_id}/notes`.
 pub(crate) async fn add_note(
-    State(state): State<AppState>,
+    Plane(state): Plane,
     headers: HeaderMap,
     StrictPath(todo_id): StrictPath<TodoId>,
     Idempotency(key): Idempotency,

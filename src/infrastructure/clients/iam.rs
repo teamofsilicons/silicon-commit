@@ -631,7 +631,7 @@ fn mutation(operation: &str, key: &str) -> Result<Mutation, ProviderError> {
 
     let digest = Sha256::digest(format!("commit-auth:{operation}:{key}").as_bytes());
     let key =
-        IdempotencyKey::parse(&hex::encode(digest)).map_err(|_| ProviderError::InvalidResponse)?;
+        IdempotencyKey::parse(hex::encode(digest)).map_err(|_| ProviderError::InvalidResponse)?;
     Ok(Mutation::with_key(key))
 }
 

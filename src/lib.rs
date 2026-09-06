@@ -21,4 +21,5 @@ pub mod infrastructure;
 pub mod request_context;
 pub mod shutdown;
 pub mod telemetry;
+pub mod testing;
 pub mod worker;
