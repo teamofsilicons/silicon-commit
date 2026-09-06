@@ -142,6 +142,27 @@ Every method on `sandbox` runs inside that environment, using the same routes
 and bodies as production — which is the point of testing against one. See
 [../testing-environments.md](../testing-environments.md).
 
+## Staying current
+
+On a completed request, at most once an hour, the client checks crates.io for a
+newer stable release. A compiled library cannot replace running code, so an
+update advances your project's `Cargo.lock`; the next build picks it up.
+
+```rust,no_run
+# use silicon_commit_client::{Client, UpdatePolicy};
+# fn run() -> silicon_commit_client::Result<()> {
+let client = Client::new("https://backend.commit.teamofsilicons.com")?
+    .auto_update(UpdatePolicy::Disabled);
+# Ok(())
+# }
+```
+
+`SILICON_COMMIT_CLIENT_AUTO_UPDATE=false` does the same without a code change,
+and `Client::update_status()` reports what happened. The check runs after the
+response is in hand, so it cannot delay or fail your request; an offline
+registry, a missing manifest, or a refused Cargo command are all recorded and
+ignored.
+
 ## What `Debug` will not print
 
 `Client`'s `Debug` shows the base URL, the organization, and whether it is

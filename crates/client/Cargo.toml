@@ -9,6 +9,7 @@ readme = "README.md"
 repository = "https://github.com/teamofsilicons/silicon-commit"
 
 [dependencies]
+semver = "1"
 reqwest = { version = "0.13.4", default-features = false, features = ["json", "query", "rustls"] }
 serde = { version = "1.0.228", features = ["derive"] }
 serde_json = "1.0.145"

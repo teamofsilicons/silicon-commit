@@ -36,6 +36,16 @@
 //! repeat of the same request — so a retry must present the *same* key, and a
 //! genuinely new operation must present a new one.
 //!
+//! # Dependency maintenance
+//!
+//! On a completed request, at most once an hour, the client checks crates.io
+//! for a newer stable release. Compiled code cannot be hot-swapped, so an
+//! update advances the consuming project's `Cargo.lock` and the next build
+//! loads it. Opt out with [`Client::auto_update`] or
+//! `SILICON_COMMIT_CLIENT_AUTO_UPDATE=false`, and inspect
+//! [`Client::update_status`] to see what happened. A missing manifest, an
+//! offline registry, or a failed Cargo command never affects the request.
+//!
 //! # Testing environments
 //!
 //! [`Client::with_test_key`] points the same client at a testing environment.
@@ -44,8 +54,12 @@
 //! worth testing against.
 
 pub mod models;
+pub mod update;
 
-use std::time::Duration;
+use std::{
+    sync::{Arc, Mutex},
+    time::{Duration, Instant},
+};
 
 use reqwest::{Client as HttpClient, Method, RequestBuilder, StatusCode};
 use serde::{Serialize, de::DeserializeOwned};
@@ -54,6 +68,7 @@ use url::Url;
 use uuid::Uuid;
 
 pub use models::*;
+pub use update::{UpdatePolicy, UpdateStatus};
 
 /// A result from a Commit call.
 pub type Result<T> = std::result::Result<T, Error>;
@@ -143,6 +158,17 @@ pub struct Client {
     token: Option<String>,
     org_id: Option<String>,
     test_key: Option<String>,
+    update: UpdatePolicy,
+    manifest: Option<std::path::PathBuf>,
+    maintenance: Arc<Mutex<Maintenance>>,
+}
+
+/// Shared update state. Clones of a client share one check schedule, so a
+/// program holding several clients still checks at most once an hour.
+#[derive(Debug, Default)]
+struct Maintenance {
+    last_check: Option<Instant>,
+    status: UpdateStatus,
 }
 
 // The token and testing key are omitted on purpose: `Debug` output ends up in
@@ -212,7 +238,41 @@ impl Client {
             token: None,
             org_id: None,
             test_key: None,
+            update: UpdatePolicy::from_environment(),
+            manifest: None,
+            maintenance: Arc::new(Mutex::new(Maintenance::default())),
         })
+    }
+
+    /// Sets whether the client maintains itself from crates.io.
+    ///
+    /// A compiled library cannot replace running code, so an update advances
+    /// the consuming project's `Cargo.lock`; the next build loads it. Checks
+    /// are driven by completed requests, at most once an hour, and a failure
+    /// never affects the request that triggered them.
+    #[must_use]
+    pub const fn auto_update(mut self, policy: UpdatePolicy) -> Self {
+        self.update = policy;
+        self
+    }
+
+    /// Points self-maintenance at a specific `Cargo.toml`.
+    ///
+    /// By default the nearest manifest at or above the working directory is
+    /// used, which is right for a binary run from its own project and wrong
+    /// for one run from somewhere else.
+    #[must_use]
+    pub fn update_manifest(mut self, path: impl Into<std::path::PathBuf>) -> Self {
+        self.manifest = Some(path.into());
+        self
+    }
+
+    /// Reports what automatic maintenance has done in this process.
+    #[must_use]
+    pub fn update_status(&self) -> UpdateStatus {
+        self.maintenance
+            .lock()
+            .map_or(UpdateStatus::NotChecked, |state| state.status.clone())
     }
 
     /// Returns a client that authenticates as one actor in one organization.
@@ -874,11 +934,15 @@ impl Client {
             request = request.json(body);
         }
         let response = request.send().await?;
+        self.maintain().await;
         Self::error_for(response).await.map(|_| ())
     }
 
     async fn execute<T: DeserializeOwned>(&self, request: RequestBuilder) -> Result<T> {
         let response = request.send().await?;
+        // Maintenance runs after the response is in hand, so it can neither
+        // delay nor fail the caller's request.
+        self.maintain().await;
         let body = Self::error_for(response).await?;
         // A 204 carries no body; a caller asking for `()` still succeeds.
         if body.is_null() {
@@ -914,6 +978,41 @@ impl Client {
             request_id,
             retry_after,
         })
+    }
+}
+
+impl Client {
+    /// Runs a self-maintenance pass when one is due.
+    async fn maintain(&self) {
+        if self.update == UpdatePolicy::Disabled {
+            self.record(UpdateStatus::Disabled);
+            return;
+        }
+        // Claim the slot before doing any work, so concurrent requests do not
+        // each start their own check.
+        let due = match self.maintenance.lock() {
+            Ok(mut state) => {
+                let due = state
+                    .last_check
+                    .is_none_or(|last| last.elapsed() >= update::CHECK_INTERVAL);
+                if due {
+                    state.last_check = Some(Instant::now());
+                }
+                due
+            }
+            Err(_) => false,
+        };
+        if !due {
+            return;
+        }
+        let status = update::maintain(self.manifest.clone()).await;
+        self.record(status);
+    }
+
+    fn record(&self, status: UpdateStatus) {
+        if let Ok(mut state) = self.maintenance.lock() {
+            state.status = status;
+        }
     }
 }
 
