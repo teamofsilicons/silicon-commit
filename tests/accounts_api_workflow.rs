@@ -622,6 +622,15 @@ async fn tampered_and_expired_access_tokens_never_sign_in() -> anyhow::Result<()
             "token_malformed",
         ),
         (
+            "an ID token, which has no sign-in id or membership id",
+            accounts.token_with(&ada, |c| {
+                if let Some(claims) = c.as_object_mut() {
+                    claims.retain(|name, _| name != "fid" && name != "mid");
+                }
+            }),
+            "token_missing_claim",
+        ),
+        (
             "a changed signature",
             with_part(&token, 2, &flipped),
             "token_bad_signature",

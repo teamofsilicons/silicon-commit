@@ -30,6 +30,9 @@ pub const APP_ID: &str = "commit";
 pub const DEFAULT_ACCOUNTS_URL: &str = silicon_accounts_client::DEFAULT_BASE_URL;
 /// How many seconds RFC 8628 adds to the polling interval after `slow_down`.
 const SLOW_DOWN_STEP: Duration = Duration::from_secs(5);
+/// Sent as `off` by the direct calls, as the Accounts client does on its own, so that an
+/// Accounts deployment from before it removed telemetry records nothing.
+const TELEMETRY_OPT_OUT_HEADER: &str = "X-Accounts-Telemetry";
 /// Largest answer read from Silicon Accounts by the direct calls.
 const MAX_BODY: usize = 1024 * 1024;
 
@@ -103,7 +106,6 @@ impl AccountsAuthBuilder {
             .unwrap_or_else(|| format!("silicon-commit-client/{}", env!("CARGO_PKG_VERSION")));
         let accounts = AccountsClient::builder()
             .base_url(self.url)
-            .telemetry(false)
             .user_agent(product.clone())
             .build()?;
         let http = reqwest::Client::builder()
@@ -460,7 +462,7 @@ impl AccountsAuth {
             .http
             .post(url)
             .header(ACCEPT, "application/json")
-            .header(silicon_accounts_client::TELEMETRY_HEADER, "off")
+            .header(TELEMETRY_OPT_OUT_HEADER, "off")
             .form(form);
         let response = request.send().await.map_err(|e| self.transport(e, &what))?;
         let status = response.status();
