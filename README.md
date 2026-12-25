@@ -225,7 +225,7 @@ version response, for example:
 ```sh
 docker build \
   --build-arg GIT_COMMIT_SHA="$(git rev-parse HEAD)" \
-  --tag silicon-commit:0.6.0 \
+  --tag silicon-commit:0.6.1 \
   .
 ```
 
