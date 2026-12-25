@@ -1,0 +1,15 @@
+api.commit.teamofsilicons.com {
+    reverse_proxy 127.0.0.1:8130 {
+        header_up X-Forwarded-For {client_ip}
+    }
+}
+backend.commit.teamofsilicons.com {
+    respond "The legacy Commit service has been retired." 410
+}
+docs.commit.teamofsilicons.com {
+    root * /opt/commit/docs
+    encode zstd gzip
+    file_server
+    header X-Content-Type-Options nosniff
+    header Referrer-Policy strict-origin-when-cross-origin
+}
