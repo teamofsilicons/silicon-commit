@@ -1,0 +1,22 @@
+[Unit]
+Description=Silicon Commit api
+After=network-online.target
+Wants=network-online.target
+[Service]
+User=commit
+Group=commit
+EnvironmentFile=/etc/commit/api.env
+ExecStart=/opt/commit/bin/commit-api
+Restart=always
+RestartSec=3
+UMask=0077
+MemoryMax=384M
+NoNewPrivileges=true
+CapabilityBoundingSet=
+PrivateTmp=true
+PrivateDevices=true
+ProtectSystem=strict
+ProtectHome=true
+IPAddressDeny=169.254.169.254/32 fd00:ec2::254/128
+[Install]
+WantedBy=multi-user.target
