@@ -161,7 +161,6 @@ fn accounts_client() -> anyhow::Result<Option<(AccountsClient, String, secrecy::
     let app_id = std::env::var("COMMIT_APP_ID").unwrap_or_else(|_| DEFAULT_APP_ID.to_owned());
     let client = AccountsClient::builder()
         .base_url(url)
-        .telemetry(false)
         .build()
         .context("ACCOUNTS_URL is not a usable Silicon Accounts URL")?;
     Ok(Some((client, app_id, secrecy::SecretString::from(secret))))
