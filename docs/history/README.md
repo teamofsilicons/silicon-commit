@@ -17,3 +17,4 @@ The documentation site and the guides bundled into the CLI leave this folder out
 | [`PUBLIC_ID_MIGRATION.md`](PUBLIC_ID_MIGRATION.md) | Migration 0032, the move to `c:`/`si:` public ids |
 | [`iam5-session-contexts.md`](iam5-session-contexts.md), [`frontend-iam5-contexts.md`](frontend-iam5-contexts.md) | How the service and the previous web held sign-in contexts |
 | [`aws/`](aws/) | Production verification reports from 2026-09-08 to 2026-09-23, and the integration gaps of the first deployment |
+| [`production-scripts/`](production-scripts/) | One-time scripts run against production on 2026-09-23 and 2026-10-03 |
