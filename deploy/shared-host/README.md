@@ -1,5 +1,7 @@
 # Commit on the shared host
 
+Last updated: 2026-12-26
+
 Since 2026-12-25 production Commit runs on `silicon-small-apps`, an EC2 machine in `us-east-1` that it shares with
 other Silicon products. It runs as two systemd services instead of the Docker containers in
 [`deploy/aws`](../aws/README.md). Look up `api.commit.teamofsilicons.com` for the current address.

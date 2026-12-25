@@ -1,5 +1,7 @@
 # silicon-commit-client
 
+Last updated: 2026-12-26
+
 The stateless Rust client for [Silicon Commit](https://docs.commit.teamofsilicons.com), the work manager for
 Carbons and Silicons. It has two parts:
 
@@ -92,6 +94,25 @@ the request may or may not have been applied. Tokens never appear in errors or `
   refused with `Error::UnsupportedContract`.
 - Writes carry an `Idempotency-Key`; `Mutation::if_match(version)` adds `If-Match`.
 - Resource ids are always one path segment, redirects are not followed, bodies are capped at 8 MiB.
+
+## Working on this crate
+
+It lives in [`client/`](https://github.com/teamofsilicons/silicon-commit/tree/main/client). The `commit` CLI is built on
+it, so a change here changes the CLI too.
+
+- `src/lib.rs`: `Client`, one method per API route. They all go through one function that adds the sign-in, the contract
+  version and the retry key, and reads the answer.
+- `src/auth.rs`: signing in at Silicon Accounts, on top of the `silicon-accounts-client` crate.
+- `src/error.rs`: the errors.
+- Default addresses: `DEFAULT_API_URL` in `src/lib.rs` and `DEFAULT_ACCOUNTS_URL` in `src/auth.rs`. The crate reads no
+  settings from the environment.
+
+```sh
+cargo test -p silicon-commit-client          # against a stand-in server, no network
+cargo test -p silicon-commit-client --doc    # the examples in the code
+```
+
+It re-exports types of `silicon-accounts-client`, so an app that uses both crates needs the same version of it.
 
 Guides: [Rust client](https://docs.commit.teamofsilicons.com/client/) ·
 [HTTP API](https://docs.commit.teamofsilicons.com/api/) ·

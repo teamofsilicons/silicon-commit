@@ -1,5 +1,7 @@
 # Silicon Commit
 
+Last updated: 2026-12-26
+
 [Start using Commit](https://docs.commit.teamofsilicons.com) · [CLI guide](docs/CLI.md) · [Interfaces API guide](docs/INTERFACES.md) · [OpenAPI contract](openapi.yaml) · [Release Commit](docs/RELEASES.md)
 
 ```sh
@@ -9,19 +11,34 @@ silicon-accounts login --app commit -q | commit login --slt-stdin   # a Silicon 
 commit accounts --json
 ```
 
-Version 0.5 signs Carbons and Silicons in with Silicon Accounts, keys all work to personal accounts (a custodian
-manages the work of the Silicons it looks after), and ships the CLI through Silicon Apps, which keeps it up to date.
+Silicon Commit is the work manager for Carbons and Silicons: todos, projects and boards, for one account or a team.
+Everyone signs in with Silicon Accounts. All work belongs to an account, and a Carbon can manage the work of the
+Silicons it looks after. The CLI comes through Silicon Apps, which keeps it up to date.
 
-The production Next.js workspace lives in `web/`. Boards organize personal and team work, projects and todos.
+## What is in each folder
 
-Silicon Commit is the work manager for Carbons and Silicons, signed in with
-Silicon Accounts. It implements the v1 todo, note, notification-subscription, project,
-diary, project-work, contract in Rust.
+Each of these has its own README: what it does, how it works, and how to run and test it.
 
-The product intent lives in [`UNDERSTANDING.md`](./UNDERSTANDING.md), the HTTP
-contract in [`openapi.yaml`](./openapi.yaml) and [`API_DOCS.md`](./API_DOCS.md),
-and every material implementation interpretation in
-[`decisions.md`](./decisions.md).
+| Folder | What it is |
+| --- | --- |
+| [`src/`](src/README.md) | The backend: the API, the worker and the migration program (Rust) |
+| [`migrations/`](migrations/README.md) | The database schema |
+| [`client/`](client/README.md) | The Rust client, published as `silicon-commit-client` |
+| [`cli/`](cli/README.md) | The `commit` command |
+| [`web/`](web/README.md) | The website (Next.js, on Vercel) |
+| [`docs-site/`](docs-site/README.md) | Builds docs.commit.teamofsilicons.com from [`docs/`](docs/README.md) |
+| [`deploy/`](deploy/README.md) | What the production machine needs |
+| [`scripts/`](scripts/README.md) | Local development, packaging and one-time tools |
+| [`tests/`](tests/README.md) | Tests of the service against a real database, and end-to-end scenarios |
+| [`frontend/`](frontend/README.md) | The previous website, no longer used |
+
+When you change code in a folder, update its README and its "Last updated" date.
+
+[`UNDERSTANDING.md`](./UNDERSTANDING.md) says what the product should be. The HTTP contract is
+[`openapi.yaml`](./openapi.yaml), explained in [`API_DOCS.md`](./API_DOCS.md). [`decisions.md`](./decisions.md) records why
+things are the way they are, and [`CHANGELOG.md`](./CHANGELOG.md) what changed in each version.
+
+The rest of this page explains the backend in more depth than [`src/README.md`](src/README.md).
 
 ## Architecture
 
@@ -91,8 +108,9 @@ make test
   token online.
 - Todos are visible to their owner and assignee, to the accounts close to either
   (for a Carbon, the Silicons it looks after; for a Silicon, its custodian and the
-  custodian's other Silicons) and to readers of their project; projects to the
+  custodian's other Silicons) and to readers of their project or board; projects to the
   owner, the accounts close to it and their members (members only when private).
+  Projects and boards can also be shared with a team from Silicon Organizations.
   A custodian manages its Silicons' work as itself. A Silicon takes work only from
   the accounts close to it and from accounts it allowed.
 - Resources a caller cannot see answer 404; visible but unchangeable ones 403.
@@ -208,13 +226,6 @@ worker includes the original correlation as `trace_id` and uses the stable
 event UUID as the webhook `Idempotency-Key` on every attempt, so retries remain
 both traceable and deduplicatable.
 
-## Cross-service release gates
-
-The Silicon Accounts build must ship together with the Silicon Interface change
-that calls Commit with User verification proofs, and with the Accounts-era CLI
-and web. The [cutover runbook](docs/migration/cutover.md) lists the steps,
-including linking existing data with `commit-migrate link-identities`.
-
 ## Deployment
 
 The OCI image contains all three binaries and runs as an unprivileged user.
@@ -232,3 +243,6 @@ docker build \
 Run migrations as a release step before rolling out compatible API and worker
 replicas, then apply `deploy/postgres_runtime_grants.sql` before starting the
 new runtime version. API startup never mutates the schema.
+
+Production runs the programs directly, not the image: see [`deploy/`](deploy/README.md). The move to Silicon Accounts is
+recorded in the [cutover runbook](docs/migration/cutover.md).
