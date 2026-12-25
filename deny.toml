@@ -1,25 +1,6 @@
 [advisories]
 unmaintained = "workspace"
 yanked = "deny"
-ignore = [
-  # RUSTSEC-2023-0071 (Marvin): timing side channel in RSA private-key operations.
-  # `rsa` arrives through jsonwebtoken (silicon-accounts-client). Commit only verifies
-  # Silicon Accounts EdDSA access tokens with public keys (other algorithms are refused
-  # before any key is used) and never loads or uses an RSA private key, so the affected
-  # code path is unreachable. No fixed release of `rsa` exists; revisit when one ships.
-  { id = "RUSTSEC-2023-0071", reason = "EdDSA public-key verification only; no RSA private-key operations" },
-  # crypto-bigint 0.5 is pulled in by jsonwebtoken's optional algorithm implementation
-  # through p256 and p384. Accounts verification rejects every algorithm except EdDSA.
-  # Commit has no EC private key and performs none of the secret-integer operations
-  # covered by this advisory. Remove this entry when the Accounts SDK updates jsonwebtoken.
-  { id = "RUSTSEC-2026-0387", reason = "Public EdDSA verification only; no secret-integer or ECDSA private-key operations" },
-  # curve25519-dalek 4 arrives through ed25519-dalek 2 (silicon-accounts-client, jsonwebtoken).
-  # The bug is only in the AVX-512 backend, which version 4.1.3 compiles only with a nightly
-  # compiler on x86_64. Commit's image and CLI releases are built with stable Rust 1.98.0.
-  # The fix is in 5.1.0, which ed25519-dalek 2 does not accept. Remove this entry when the
-  # Accounts SDK moves to ed25519-dalek 3.
-  { id = "RUSTSEC-2026-0620", reason = "AVX-512 backend needs a nightly compiler; Commit is built with stable Rust" },
-]
 
 [bans]
 multiple-versions = "warn"
