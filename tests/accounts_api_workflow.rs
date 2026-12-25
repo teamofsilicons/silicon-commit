@@ -543,6 +543,153 @@ async fn access_tokens_are_verified_locally_and_refused_precisely() -> anyhow::R
     Ok(())
 }
 
+/// Replaces one dot-separated part of a compact JWT.
+fn with_part(token: &str, index: usize, value: &[u8]) -> String {
+    let mut parts = token.split('.').map(str::to_owned).collect::<Vec<_>>();
+    parts[index] = URL_SAFE_NO_PAD.encode(value);
+    parts.join(".")
+}
+
+/// The same signature with the group order added to `S`: a second encoding that a lax
+/// Ed25519 verifier would accept.
+fn malleable(signature: &[u8]) -> Vec<u8> {
+    const ORDER: [u8; 32] = [
+        0xed, 0xd3, 0xf5, 0x5c, 0x1a, 0x63, 0x12, 0x58, 0xd6, 0x9c, 0xf7, 0xa2, 0xde, 0xf9, 0xde,
+        0x14, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0x10,
+    ];
+    let mut out = signature.to_vec();
+    let mut carry = 0_u16;
+    for (byte, order) in out[32..].iter_mut().zip(ORDER) {
+        let sum = u16::from(*byte) + u16::from(order) + carry;
+        *byte = sum.to_le_bytes()[0];
+        carry = sum >> 8;
+    }
+    out
+}
+
+#[tokio::test]
+async fn tampered_and_expired_access_tokens_never_sign_in() -> anyhow::Result<()> {
+    let Some(pool) = test_pool().await? else {
+        return Ok(());
+    };
+    let ada = Account::carbon("ada");
+    let accounts = Accounts::start(&[&ada]).await;
+    let app = router(&pool, &accounts, "", true)?;
+    let token = accounts.token(&ada);
+    let signature = URL_SAFE_NO_PAD.decode(token.rsplit('.').next().unwrap_or_default())?;
+    let mut flipped = signature.clone();
+    flipped[0] ^= 1;
+
+    // Clocks may differ by up to 30 seconds, in both directions.
+    let just_expired = accounts.token_with(&ada, |c| c["exp"] = json!(now() - 5));
+    let early = accounts.token_with(&ada, |c| c["nbf"] = json!(now() + 5));
+    for accepted in [&token, &just_expired, &early] {
+        accounts.userinfo(accepted, &ada).await;
+        let reply = call(
+            &app,
+            Method::GET,
+            "/api/v1/me",
+            Some(&bearer(accepted)),
+            None,
+            &[],
+        )
+        .await?;
+        ensure!(
+            reply.status == StatusCode::OK,
+            "{:?} {}",
+            reply.status,
+            reply.body
+        );
+    }
+
+    let mut wrong = Vec::new();
+    for (case, credential, expected) in [
+        (
+            "expired beyond the allowed skew",
+            accounts.token_with(&ada, |c| c["exp"] = json!(now() - 60)),
+            "token_expired",
+        ),
+        (
+            "not valid yet",
+            accounts.token_with(&ada, |c| c["nbf"] = json!(now() + 120)),
+            "token_not_yet_valid",
+        ),
+        (
+            "no expiry",
+            accounts.token_with(&ada, |c| {
+                c.as_object_mut().map(|claims| claims.remove("exp"));
+            }),
+            "token_malformed",
+        ),
+        (
+            "a changed signature",
+            with_part(&token, 2, &flipped),
+            "token_bad_signature",
+        ),
+        (
+            "a second encoding of the signature",
+            with_part(&token, 2, &malleable(&signature)),
+            "token_bad_signature",
+        ),
+        (
+            "a shortened signature",
+            with_part(&token, 2, &signature[..63]),
+            "token_bad_signature",
+        ),
+        (
+            "no signature",
+            with_part(&token, 2, &[]),
+            "token_bad_signature",
+        ),
+        (
+            "another key under the published key id",
+            mint(&signing_key(9), "k1", &claims(&ada)),
+            "token_bad_signature",
+        ),
+        (
+            "an expiry extended after signing",
+            {
+                let mut extended = claims(&ada);
+                extended["exp"] = json!(now() + 86_400);
+                with_part(&token, 1, extended.to_string().as_bytes())
+            },
+            "token_bad_signature",
+        ),
+        (
+            "a symmetric algorithm",
+            with_part(&token, 0, br#"{"alg":"HS256","typ":"JWT","kid":"k1"}"#),
+            "token_unsupported_algorithm",
+        ),
+        (
+            "no algorithm",
+            with_part(&token, 0, br#"{"alg":"none","typ":"JWT","kid":"k1"}"#),
+            "token_malformed",
+        ),
+    ] {
+        let reply = call(
+            &app,
+            Method::GET,
+            "/api/v1/me",
+            Some(&bearer(&credential)),
+            None,
+            &[],
+        )
+        .await?;
+        if reply.status != StatusCode::UNAUTHORIZED
+            || reply.code() != expected
+            || !reply.headers.contains_key("www-authenticate")
+        {
+            wrong.push(format!(
+                "{case}: expected {expected}, got {} {}",
+                reply.status,
+                reply.code()
+            ));
+        }
+    }
+    ensure!(wrong.is_empty(), "{}", wrong.join("\n"));
+    Ok(())
+}
+
 #[tokio::test]
 async fn accounts_webhooks_are_verified_deduplicated_and_end_sessions() -> anyhow::Result<()> {
     let Some(pool) = test_pool().await? else {
