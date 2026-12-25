@@ -75,6 +75,24 @@
                 }
               ]
             }
+          },
+          {
+            "PolicyDocument": {
+              "Version": "2012-10-17",
+              "Statement": [
+                {
+                  "Effect": "Allow",
+                  "Action": "secretsmanager:GetSecretValue",
+                  "Resource": "arn:aws:secretsmanager:us-east-1:234951665042:secret:silicon-commit/accounts-production/runtime-0ZRx6k"
+                },
+                {
+                  "Effect": "Allow",
+                  "Action": "s3:GetObject",
+                  "Resource": "arn:aws:s3:::silicon-hook-standalone-artifacts-lxpfsbc0jpuk/parallel-accounts-20261010/commit/*"
+                }
+              ]
+            },
+            "PolicyName": "AccountsParallelRuntime20261010"
           }
         ]
       }
@@ -93,7 +111,7 @@
       "Type": "AWS::EC2::Instance",
       "Properties": {
         "ImageId": "ami-07987a01dcdb011ef",
-        "InstanceType": "t4g.small",
+        "InstanceType": "t4g.micro",
         "IamInstanceProfile": {
           "Ref": "Profile"
         },

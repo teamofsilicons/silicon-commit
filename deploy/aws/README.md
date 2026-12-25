@@ -11,17 +11,17 @@ seven days of automated backups, deletion protection, and verified TLS.
 
 AWS account `234951665042`, profile `silicon-production`, region `us-east-1`:
 
-- `silicon-commit-edge`: `edge.json`; EC2 `t4g.small`, instance
-  `i-0bd8d9688a5a5d252`, public IPv4 `44.214.143.90`.
+- `silicon-commit-edge`: `edge.json`; EC2 `t4g.micro`, instance
+  `i-0bd8d9688a5a5d252`, public IPv4 `98.84.161.147`.
 - `silicon-commit-database`: `database.json`; RDS `db.t4g.micro`, database
   instance `silicon-commit-production`.
 - ECR repository `silicon-commit`.
 - Secrets Manager secret `silicon-commit/production`.
-- Namecheap A record `backend.commit` with TTL 300.
+- Namecheap A records `api.commit` and `backend.commit` with TTL 300; `docs.commit` also points to the host.
 
 The account's Elastic IP quota was exhausted, so the instance uses an automatic
 public address. An OS reboot retains it; stopping and starting the EC2 instance
-or replacing it can change it. Update the existing Namecheap record in that case.
+or replacing it can change it. Update all three Namecheap records in that case.
 Only TCP 80 and 443 are allowed inbound. Administration uses AWS Systems Manager.
 
 The first CloudFormation attempt was rolled back because of the Elastic IP quota.
