@@ -1,7 +1,9 @@
 name: ci
 
 on:
+  # A draft runs nothing here. The jobs start when it becomes ready.
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
   push:
     branches: [main]
 
@@ -14,6 +16,7 @@ concurrency:
 
 jobs:
   rust:
+    if: ${{ !github.event.pull_request.draft }}
     runs-on: ubuntu-latest
     services:
       postgres:
@@ -60,6 +63,7 @@ jobs:
             --file=tests/postgres_runtime_grants.sql
 
   contract:
+    if: ${{ !github.event.pull_request.draft }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -69,6 +73,7 @@ jobs:
       - run: npx --yes @redocly/cli@2.49.0 lint openapi.yaml
 
   container:
+    if: ${{ !github.event.pull_request.draft }}
     runs-on: ubuntu-latest
     strategy:
       matrix:
@@ -84,6 +89,7 @@ jobs:
           .
 
   package:
+    if: ${{ !github.event.pull_request.draft }}
     # The release packs every target the same way (release.yml); this proves the Linux archive on every change.
     runs-on: ubuntu-24.04
     env:
@@ -111,6 +117,7 @@ jobs:
           target/x86_64-unknown-linux-gnu/debug/commit --discovery require
 
   dependencies:
+    if: ${{ !github.event.pull_request.draft }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -119,6 +126,7 @@ jobs:
           command: check
 
   frontend:
+    if: ${{ !github.event.pull_request.draft }}
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -140,6 +148,7 @@ jobs:
       - run: pnpm build
 
   docs:
+    if: ${{ !github.event.pull_request.draft }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -155,6 +164,7 @@ jobs:
           done
 
   deployment-tools:
+    if: ${{ !github.event.pull_request.draft }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
