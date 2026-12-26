@@ -1,0 +1,18 @@
+# Vercel builds the documentation from the branch `website-docs`. This moves that branch after a merge that changed the documentation.
+# A merge that changed something else costs no build. How it works: website.yml in silicon-infrastructure.
+name: Website
+
+on:
+  push:
+    branches: [main]
+
+permissions: {}
+
+jobs:
+  docs:
+    permissions:
+      contents: write # moves that one branch
+    uses: teamofsilicons/silicon-infrastructure/.github/workflows/website.yml@main
+    with:
+      branch: website-docs
+      paths: docs-site docs openapi.yaml Cargo.toml # everything docs-site/build.mjs reads
