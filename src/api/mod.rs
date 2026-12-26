@@ -432,9 +432,15 @@ pub fn router(state: AppState, settings: &ServerSettings) -> Result<Router, ApiB
         .route("/work", get(boards::work))
         .route("/project-links", put(boards::links))
         .route("/people", get(people::suggest))
-        .route("/people/resolve", get(people::resolve).post(people::resolve_many))
+        .route(
+            "/people/resolve",
+            get(people::resolve).post(people::resolve_many),
+        )
         .route("/contacts", get(people::list).post(people::save))
-        .route("/contacts/connection", get(people::connection).put(people::connect))
+        .route(
+            "/contacts/connection",
+            get(people::connection).put(people::connect),
+        )
         .route("/contacts/photos/{id}", get(people::photo))
         .route("/organizations", get(people::organizations))
         .route("/openapi.yaml", get(openapi))
@@ -516,25 +522,64 @@ pub fn router(state: AppState, settings: &ServerSettings) -> Result<Router, ApiB
         .route("/obo/todos/create", post(todos::create))
         .route("/obo/todos/{todo_id}/read", get(todos::get))
         .route("/obo/todos/{todo_id}/update", patch(todos::update))
-        .route("/obo/todos/{todo_id}/delete", axum::routing::delete(todos::delete))
+        .route(
+            "/obo/todos/{todo_id}/delete",
+            axum::routing::delete(todos::delete),
+        )
         .route("/obo/todos/{todo_id}/notes/list", get(todos::list_notes))
         .route("/obo/todos/{todo_id}/notes/create", post(todos::add_note))
-        .route("/obo/notification-settings/read", get(notifications::get_settings))
-        .route("/obo/notification-settings/update", put(notifications::replace_settings))
-        .route("/obo/todos/{todo_id}/notification-subscription/read", get(notifications::get_todo_subscription))
-        .route("/obo/todos/{todo_id}/notification-subscription/update", put(notifications::replace_todo_subscription))
+        .route(
+            "/obo/notification-settings/read",
+            get(notifications::get_settings),
+        )
+        .route(
+            "/obo/notification-settings/update",
+            put(notifications::replace_settings),
+        )
+        .route(
+            "/obo/todos/{todo_id}/notification-subscription/read",
+            get(notifications::get_todo_subscription),
+        )
+        .route(
+            "/obo/todos/{todo_id}/notification-subscription/update",
+            put(notifications::replace_todo_subscription),
+        )
         .route("/obo/projects/list", get(projects::list))
         .route("/obo/projects/create", post(projects::create))
         .route("/obo/projects/{project_id}/read", get(projects::get))
         .route("/obo/projects/{project_id}/update", patch(projects::update))
-        .route("/obo/projects/{project_id}/diary/read", get(projects::get_diary))
-        .route("/obo/projects/{project_id}/diary/update", put(projects::replace_diary))
-        .route("/obo/projects/{project_id}/tasks/list", get(projects::list_tasks))
-        .route("/obo/projects/{project_id}/tasks/create", post(projects::create_task))
-        .route("/obo/projects/{project_id}/tasks/{task_id}/update", patch(projects::update_task))
-        .route("/obo/projects/{project_id}/blockers/create", post(projects::create_blocker))
-        .route("/obo/projects/{project_id}/updates/create", post(projects::create_update))
-        .route("/obo/projects/{project_id}/completion/create", post(projects::complete))
+        .route(
+            "/obo/projects/{project_id}/diary/read",
+            get(projects::get_diary),
+        )
+        .route(
+            "/obo/projects/{project_id}/diary/update",
+            put(projects::replace_diary),
+        )
+        .route(
+            "/obo/projects/{project_id}/tasks/list",
+            get(projects::list_tasks),
+        )
+        .route(
+            "/obo/projects/{project_id}/tasks/create",
+            post(projects::create_task),
+        )
+        .route(
+            "/obo/projects/{project_id}/tasks/{task_id}/update",
+            patch(projects::update_task),
+        )
+        .route(
+            "/obo/projects/{project_id}/blockers/create",
+            post(projects::create_blocker),
+        )
+        .route(
+            "/obo/projects/{project_id}/updates/create",
+            post(projects::create_update),
+        )
+        .route(
+            "/obo/projects/{project_id}/completion/create",
+            post(projects::complete),
+        )
         .layer(middleware::from_fn_with_state(
             state.clone(),
             contracts::negotiate,
