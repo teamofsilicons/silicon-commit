@@ -65,7 +65,7 @@ unbounded request fan-out or leave claimed events waiting behind a local queue.
 
 ## Local development
 
-Requirements are Rust 1.98 and PostgreSQL 16 or newer.
+Requirements are Rust 1.98 or newer (we build with 1.101) and PostgreSQL 16 or newer.
 
 ```sh
 docker compose up -d postgres
@@ -75,7 +75,11 @@ cargo run --bin commit-migrate
 cargo run --bin commit-api
 ```
 
-Point `ACCOUNTS_URL` at Silicon Accounts (a local stack may use
+The database in `compose.yaml` is PostgreSQL 18 and starts empty. It does not read
+one made with 16: run `commit-migrate` again. The old volume `commit-postgres` stays
+until you remove it yourself.
+
+Point `SILICON_ACCOUNTS_BACKEND_URL` at Silicon Accounts (a local stack may use
 `http://localhost:…`) and set `COMMIT_APP_SECRET`; see
 [Silicon Accounts integration](docs/ACCOUNTS.md).
 
@@ -126,10 +130,10 @@ Commit authenticates with Silicon Accounts and Postmark delivers email. Commit r
 ## Configuration
 
 `.env.example` lists the primary settings. `COMMIT_ENVIRONMENT` is required by
-all three binaries. The API accepts `COMMIT_PUBLIC_BASE_URL` only at the exact
-`/api/v1/` mount, without a prefix, query, or fragment, so generated `Location`
-headers cannot drift from the published routes. Production additionally
-enforces:
+all three binaries. The API accepts `SILICON_COMMIT_BACKEND_URL` only as an
+origin, without a path, query, or fragment, and adds `/api/v1/` itself, so
+generated `Location` headers cannot drift from the published routes. Production
+additionally enforces:
 
 - HTTPS for the public base URL and each platform adapter used by the process;
 - exactly one `sslmode=verify-full` or `ssl-mode=verify-full` parameter in each
@@ -196,7 +200,7 @@ the bound or after 128 passes; reaching that safety budget is logged and the
 next interval resumes the backlog. Notification polling continues alongside
 the maintenance task. On shutdown the worker stops starting new batches and
 drains current outbox and retention jobs for up to
-`COMMIT_SHUTDOWN_TIMEOUT_SECONDS` (30 seconds by default). It then cancels any
+`COMMIT_SHUTDOWN_TIMEOUT_SECONDS` (25 seconds by default). It then cancels any
 remainder: an unfinished retention transaction rolls back, while leased outbox
 events become recoverable after their finite lease expires.
 
@@ -228,13 +232,16 @@ both traceable and deduplicatable.
 
 ## Deployment
 
-The OCI image contains all three binaries and runs as an unprivileged user.
-Override the image command with `commit-worker` or `commit-migrate` for those
-roles. Build release images with the source revision embedded in the public
-version response, for example:
+Two images can be built, both running as an unprivileged user, with the source
+revision embedded in the public version response:
+
+- `Dockerfile` is for pods: one program, `/server`, with the commands `serve`,
+  `worker` and `migrate`. See [`deploy/pods/`](deploy/pods/README.md).
+- `deploy/shared-host/Dockerfile` contains the three separate programs that run
+  on today's server. For example:
 
 ```sh
-docker build \
+docker build --file deploy/shared-host/Dockerfile \
   --build-arg GIT_COMMIT_SHA="$(git rev-parse HEAD)" \
   --tag silicon-commit:0.6.1 \
   .
@@ -242,7 +249,8 @@ docker build \
 
 Run migrations as a release step before rolling out compatible API and worker
 replicas, then apply `deploy/postgres_runtime_grants.sql` before starting the
-new runtime version. API startup never mutates the schema.
+new runtime version (`/server migrate` does both). API startup never mutates the
+schema.
 
 Production runs the programs directly, not the image: see [`deploy/`](deploy/README.md). The move to Silicon Accounts is
 recorded in the [cutover runbook](docs/migration/cutover.md).

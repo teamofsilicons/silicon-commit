@@ -41,9 +41,10 @@ Output is JSON on stdout; errors go to stderr with the HTTP status, a stable cod
 Every command explains itself: `commit --help`, then `commit <command> --help`. The guides are bundled:
 `commit docs start`, `commit docs cli`.
 
-Configuration: `COMMIT_API_URL` (default `https://api.commit.teamofsilicons.com`), `ACCOUNTS_URL` (default
-`https://accounts.teamofsilicons.com`), `COMMIT_PROFILE`, `COMMIT_ACCESS_TOKEN`. Commit records no telemetry.
-Plain `http://` URLs are accepted only for this machine.
+Configuration: `SILICON_COMMIT_BACKEND_URL` (default `https://backend.commit.teamofsilicons.com`),
+`SILICON_ACCOUNTS_BACKEND_URL` (default `https://backend.accounts.teamofsilicons.com`), `COMMIT_PROFILE`,
+`COMMIT_ACCESS_TOKEN`. `commit config backend-url` and `commit config accounts-backend-url` save an address instead.
+Commit records no telemetry. Plain `http://` URLs are accepted only for this machine.
 
 ## Working on this crate
 

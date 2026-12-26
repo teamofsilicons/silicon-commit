@@ -1,7 +1,9 @@
 name: ci
 
 on:
+  # A draft runs nothing here. The jobs start when it becomes ready.
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
   push:
     branches: [main]
 
@@ -14,10 +16,11 @@ concurrency:
 
 jobs:
   rust:
+    if: ${{ !github.event.pull_request.draft }}
     runs-on: ubuntu-latest
     services:
       postgres:
-        image: postgres:16
+        image: postgres:18
         env:
           POSTGRES_DB: silicon_commit_test
           POSTGRES_PASSWORD: postgres
@@ -32,10 +35,10 @@ jobs:
     env:
       COMMIT_TEST_DATABASE_URL: postgres://postgres:postgres@localhost:5432/silicon_commit_test
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@master
         with:
-          toolchain: 1.98.0
+          toolchain: 1.101.0
           components: rustfmt, clippy
       - uses: Swatinem/rust-cache@v2
       - run: cargo fmt --all --check
@@ -60,38 +63,46 @@ jobs:
             --file=tests/postgres_runtime_grants.sql
 
   contract:
+    if: ${{ !github.event.pull_request.draft }}
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with:
           node-version: 22
       - run: npx --yes @redocly/cli@2.49.0 lint openapi.yaml
 
   container:
+    if: ${{ !github.event.pull_request.draft }}
     runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        # The image for pods, and the one with the programs for today's server.
+        dockerfile: [Dockerfile, deploy/shared-host/Dockerfile]
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - run: >-
           docker build
+          --file ${{ matrix.dockerfile }}
           --build-arg GIT_COMMIT_SHA="$GITHUB_SHA"
           --tag silicon-commit:ci
           .
 
   package:
+    if: ${{ !github.event.pull_request.draft }}
     # The release packs every target the same way (release.yml); this proves the Linux archive on every change.
     runs-on: ubuntu-24.04
     env:
       CARGO_PROFILE_DEV_DEBUG: '0'
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@master
         with:
-          toolchain: 1.98.0
+          toolchain: 1.101.0
       - uses: Swatinem/rust-cache@v2
         with:
           key: package
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         with:
           python-version: '3.12'
       - name: Install the pinned glibc 2.28 toolchain and the Silicon Apps packer
@@ -106,24 +117,26 @@ jobs:
           target/x86_64-unknown-linux-gnu/debug/commit --discovery require
 
   dependencies:
+    if: ${{ !github.event.pull_request.draft }}
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: EmbarkStudios/cargo-deny-action@v2
         with:
           command: check
 
   frontend:
+    if: ${{ !github.event.pull_request.draft }}
     runs-on: ubuntu-latest
     defaults:
       run:
         working-directory: web
     steps:
-      - uses: actions/checkout@v4
-      - uses: pnpm/action-setup@v4
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
         with:
           version: 10.33.0
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: 24
           cache: pnpm
@@ -135,10 +148,11 @@ jobs:
       - run: pnpm build
 
   docs:
+    if: ${{ !github.event.pull_request.draft }}
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with:
           node-version: 24
       - run: npm ci --prefix docs-site
@@ -150,10 +164,11 @@ jobs:
           done
 
   deployment-tools:
+    if: ${{ !github.event.pull_request.draft }}
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
         with:
           python-version: '3.12'
       - run: python3 deploy/aws/test_bootstrap.py

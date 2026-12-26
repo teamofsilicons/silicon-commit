@@ -3,7 +3,7 @@
 //! Commit is a modular monolith: domain policy and application workflows are
 //! independent from HTTP, PostgreSQL, and platform-service adapters. The API,
 //! outbox worker, and migration binaries are deliberately thin composition
-//! roots.
+//! roots; `commit-server` holds all three for a container image.
 
 #![forbid(unsafe_code)]
 #![deny(clippy::dbg_macro)]
@@ -17,6 +17,7 @@ pub mod application;
 pub mod config;
 pub mod domain;
 pub mod error;
+mod health;
 pub mod infrastructure;
 pub mod logging;
 pub mod request_context;

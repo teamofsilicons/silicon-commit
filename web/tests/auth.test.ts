@@ -13,7 +13,7 @@ import { forgetRefreshes } from "../lib/server/tokens";
 import { json, mockFetch, tokenBody, applyTestEnv } from "./env";
 
 const ACCOUNT = { uuid: "nln", kind: "carbon" as const, id: "c:ada", display_name: "Ada", pfp_url: null, custodian: null };
-const session = (overrides: Partial<StoredSession> = {}): StoredSession => ({ v: 1, at: "eyJ.a.b", rt: "sar_current", ae: Date.now() + 20 * 60_000, re: Date.now() + 86_400_000, scope: "profile", acct: ACCOUNT, ...overrides });
+const session = (overrides: Partial<StoredSession> = {}): StoredSession => ({ v: 1, ab: "http://127.0.0.1:9589", at: "eyJ.a.b", rt: "sar_current", ae: Date.now() + 20 * 60_000, re: Date.now() + 86_400_000, scope: "profile", acct: ACCOUNT, ...overrides });
 const cookieValue = (setCookie: string, name: string) => new RegExp(`${name}=([^;]*)`).exec(setCookie)?.[1] ?? "";
 
 let restore: () => void = () => undefined;
@@ -24,7 +24,7 @@ beforeEach(() => {
 afterEach(() => restore());
 
 async function startSignIn(returnTo = "/settings") {
-  const response = signIn(new NextRequest(`http://127.0.0.1:4260/auth/sign-in?return_to=${encodeURIComponent(returnTo)}&prompt=login`, { headers: { host: "127.0.0.1:4260" } }));
+  const response = await signIn(new NextRequest(`http://127.0.0.1:4260/auth/sign-in?return_to=${encodeURIComponent(returnTo)}&prompt=login`, { headers: { host: "127.0.0.1:4260" } }));
   const location = new URL(response.headers.get("location")!);
   const pending = cookieValue(response.headers.get("set-cookie") ?? "", "webkit_signin");
   return { response, location, pending };
@@ -48,13 +48,13 @@ test("starting a sign-in sends the browser to the hosted pages with PKCE S256 an
   assert.ok(!pending.includes(entry!.v), "the verifier is sealed, never readable in the cookie");
 });
 
-test("a sign-in started on another host goes to PUBLIC_URL first (once), and a prefetch starts nothing", () => {
-  const bounced = signIn(new NextRequest("http://localhost:4260/auth/sign-in?return_to=/items", { headers: { host: "localhost:4260" } }));
+test("a sign-in started on another host goes to SILICON_COMMIT_URL first (once), and a prefetch starts nothing", async () => {
+  const bounced = await signIn(new NextRequest("http://localhost:4260/auth/sign-in?return_to=/items", { headers: { host: "localhost:4260" } }));
   assert.equal(bounced.status, 307);
   assert.equal(bounced.headers.get("location"), "http://127.0.0.1:4260/auth/sign-in?return_to=%2Fitems&bounced=1");
-  const again = signIn(new NextRequest("http://localhost:4260/auth/sign-in?return_to=/items&bounced=1", { headers: { host: "localhost:4260" } }));
+  const again = await signIn(new NextRequest("http://localhost:4260/auth/sign-in?return_to=/items&bounced=1", { headers: { host: "localhost:4260" } }));
   assert.equal(again.status, 303, "never a loop");
-  const prefetch = signIn(new NextRequest("http://127.0.0.1:4260/auth/sign-in", { headers: { host: "127.0.0.1:4260", "next-router-prefetch": "1" } }));
+  const prefetch = await signIn(new NextRequest("http://127.0.0.1:4260/auth/sign-in", { headers: { host: "127.0.0.1:4260", "next-router-prefetch": "1" } }));
   assert.equal(prefetch.status, 204);
   assert.equal(prefetch.headers.get("set-cookie"), null);
 });

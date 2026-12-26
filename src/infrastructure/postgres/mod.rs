@@ -9,12 +9,13 @@ use sqlx::{
     postgres::{PgConnectOptions, PgPoolOptions},
 };
 
-use crate::config::DatabaseSettings;
+use crate::config::{DatabaseSettings, MigrationSettings};
 
 pub mod accounts;
 pub mod identity_links;
 pub mod notifications;
 pub mod projects;
+pub mod runtime_rights;
 pub mod todos;
 
 /// Creates and verifies a bounded PostgreSQL pool.
@@ -81,6 +82,32 @@ async fn connect_with_search_path(
         .await?;
 
     Ok(pool)
+}
+
+/// Applies the schema migrations over a connection of its own, then sets the rights of the API's
+/// and the worker's database users if the settings name them, also when no migration was left. It
+/// is the whole job of `commit-migrate` and `commit-server migrate`.
+///
+/// # Errors
+///
+/// Returns an error when the database cannot be reached as the schema owner, a migration fails or
+/// the rights cannot be set.
+pub async fn migrate_once(settings: &MigrationSettings) -> anyhow::Result<()> {
+    let pool = connect_migrator(&settings.database, "commit-migrate").await?;
+    migrate(&pool, &settings.schema_owner).await?;
+    tracing::info!("Silicon Commit schema is up to date");
+    if let Some(roles) = &settings.runtime_roles {
+        runtime_rights::set(&pool, &settings.schema_owner, roles)
+            .await
+            .context("set the rights of the API's and the worker's database users")?;
+        tracing::info!(
+            api = roles.api,
+            worker = roles.worker,
+            "database rights are set"
+        );
+    }
+    pool.close().await;
+    Ok(())
 }
 
 /// Executes all embedded forward-only schema migrations as the configured

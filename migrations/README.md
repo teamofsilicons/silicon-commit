@@ -22,6 +22,7 @@ applies the missing ones. The API and the worker never change the schema.
 | 0016 to 0032 | The earlier sign-in system and its testing environments, project members and versions, email |
 | 0033 to 0036 | The move to Silicon Accounts: every row belongs to an account uuid |
 | 0037, 0038 | Teams, categories and boards |
+| 0039 | Waking the worker when there is something to send |
 
 ## Run and test
 

@@ -14,12 +14,15 @@ use super::{AppState, auth::action, extract::StrictPath};
 
 /// `GET /api/v1/accounts`: how to sign in to Commit (public).
 pub(crate) async fn metadata(State(state): State<AppState>) -> Json<Value> {
+    let pages = state.accounts_url.trim_end_matches('/');
+    let backend = state.accounts_backend_url.trim_end_matches('/');
     Json(json!({
         "app_id": state.app_id,
-        "accounts_url": state.accounts_url,
-        "authorize_url": format!("{}/authorize", state.accounts_url.trim_end_matches('/')),
-        "token_url": format!("{}/v1/oauth/token", state.accounts_url.trim_end_matches('/')),
-        "device_authorization_url": format!("{}/v1/device/authorize", state.accounts_url.trim_end_matches('/')),
+        "accounts_url": pages,
+        "accounts_backend_url": backend,
+        "authorize_url": format!("{pages}/authorize"),
+        "token_url": format!("{backend}/v1/oauth/token"),
+        "device_authorization_url": format!("{backend}/v1/device/authorize"),
         "scopes": action::ALL,
         "credentials": ["Authorization: Bearer <Silicon Accounts access token issued to commit>", "Authorization: Proof <sap_… User verification proof>"],
     }))

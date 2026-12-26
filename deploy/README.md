@@ -8,8 +8,9 @@ What the machines that run Commit need. Nothing here runs by itself, and merging
 
 | Here | What it is |
 | --- | --- |
+| [`pod.yaml`](pod.yaml), [`pods/`](pods/README.md) | **Next:** what Commit needs to run as pods, and the test that proves it. Not live yet |
 | [`shared-host/`](shared-host/README.md) | **Today's production:** the API, the worker and the documentation on a machine shared with other Silicon products |
-| `postgres_runtime_grants.sql` | Gives the API and worker database roles only the access they need. Run it after every migration |
+| `postgres_runtime_grants.sql` | Gives the API and worker database roles only the access they need. Run it after every migration; in pods `/server migrate` does it |
 | [`aws/`](aws/README.md) | The machine before that: templates and one-time scripts. Its database template describes a stack that still exists |
 | `parallel/` | The one-time script that ran the Silicon Accounts version next to the older one |
 
@@ -17,7 +18,7 @@ The website is not deployed from here: it is a Vercel project with the root fold
 
 ## How a release goes
 
-1. Build `commit-api`, `commit-worker` and `commit-migrate` (the [`Dockerfile`](../Dockerfile) builds all three; GitHub's
+1. Build `commit-api`, `commit-worker` and `commit-migrate` ([`shared-host/Dockerfile`](shared-host/Dockerfile) builds all three; GitHub's
    `backend-image` workflow does it for ARM machines).
 2. Have a database backup you can restore.
 3. Run `commit-migrate` as the schema owner, then `postgres_runtime_grants.sql` as an administrator.

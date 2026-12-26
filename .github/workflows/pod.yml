@@ -1,0 +1,54 @@
+name: pod
+# The branch that makes the backend ready for pods. On ARM, because the pods run on ARM.
+on:
+  push:
+    branches: [next/pods]
+permissions:
+  contents: read
+concurrency:
+  group: pod
+  cancel-in-progress: true
+jobs:
+  image:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+      - name: Build the image
+        run: |
+          docker build --build-arg GIT_COMMIT_SHA="$GITHUB_SHA" --tag commit-pods-image .
+          docker image inspect --format 'The image has {{.Size}} bytes' commit-pods-image
+      - name: All backend tests with the image
+        run: deploy/pods/test.sh commit-pods-image
+
+  rust:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 45
+    services:
+      postgres:
+        image: postgres:18-alpine
+        env:
+          POSTGRES_DB: silicon_commit_test
+          POSTGRES_PASSWORD: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d silicon_commit_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      COMMIT_TEST_DATABASE_URL: postgres://postgres:postgres@localhost:5432/silicon_commit_test
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: 1.101.0
+          components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@v2
+      # The later steps run also after a failure, so that one run shows everything.
+      - run: cargo test --workspace --all-features --locked --no-fail-fast
+      - run: cargo clippy --workspace --all-targets --all-features --locked -- -D warnings
+        if: ${{ !cancelled() }}
+      - run: cargo fmt --all --check
+        if: ${{ !cancelled() }}

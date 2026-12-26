@@ -26,8 +26,8 @@ use crate::error::{Error, root_cause};
 
 /// Commit's app id at Silicon Accounts.
 pub const APP_ID: &str = "commit";
-/// The production Silicon Accounts URL.
-pub const DEFAULT_ACCOUNTS_URL: &str = silicon_accounts_client::DEFAULT_BASE_URL;
+/// The production Silicon Accounts backend, where sign-in requests go.
+pub const DEFAULT_ACCOUNTS_URL: &str = crate::endpoints::ACCOUNTS_BACKEND_URL;
 /// How many seconds RFC 8628 adds to the polling interval after `slow_down`.
 const SLOW_DOWN_STEP: Duration = Duration::from_secs(5);
 /// Sent as `off` by the direct calls, as the Accounts client does on its own, so that an
@@ -281,12 +281,12 @@ pub struct Revocation {
 }
 
 impl AccountsAuth {
-    /// Signs in to Commit (`commit`) at the given Silicon Accounts URL.
+    /// Signs in to Commit (`commit`) at the given Silicon Accounts backend.
     pub fn new(accounts_url: impl Into<String>) -> Result<Self, Error> {
         Self::builder(accounts_url).build()
     }
 
-    /// Starts a builder for the given Silicon Accounts URL.
+    /// Starts a builder for the given Silicon Accounts backend.
     pub fn builder(accounts_url: impl Into<String>) -> AccountsAuthBuilder {
         AccountsAuthBuilder {
             url: accounts_url.into(),
@@ -295,7 +295,7 @@ impl AccountsAuth {
         }
     }
 
-    /// The Silicon Accounts URL requests go to.
+    /// The Silicon Accounts backend requests go to.
     pub fn accounts_url(&self) -> &url::Url {
         self.accounts.base_url()
     }
@@ -492,7 +492,7 @@ impl AccountsAuth {
         };
         serde_json::from_slice(body).map_err(|e| {
             Error::Invalid(format!(
-                "Silicon Accounts answered {what} with HTTP {}, but not with the JSON this client expects ({e}). Check that ACCOUNTS_URL points at Silicon Accounts.",
+                "Silicon Accounts answered {what} with HTTP {}, but not with the JSON this client expects ({e}). Check that SILICON_ACCOUNTS_BACKEND_URL points at a Silicon Accounts backend.",
                 status.as_u16()
             ))
         })
@@ -515,7 +515,7 @@ impl AccountsAuth {
         } else {
             (
                 format!("Could not connect to Silicon Accounts at {base} ({what}): {cause}."),
-                "Check ACCOUNTS_URL and your network, then retry.",
+                "Check SILICON_ACCOUNTS_BACKEND_URL and your network, then retry.",
             )
         };
         Error::Accounts(silicon_accounts_client::Error::Http {

@@ -7,6 +7,8 @@ use thiserror::Error;
 
 pub mod accounts;
 pub(crate) mod collaboration;
+pub mod discovery;
+mod in_flight;
 pub mod webhook;
 
 /// Redacted adapter construction failure.
@@ -18,6 +20,9 @@ pub enum ClientBuildError {
     /// A configured provider credential cannot be represented safely in HTTP.
     #[error("invalid provider credential configuration")]
     InvalidCredential,
+    /// The token issuer is not known yet: [`discovery::complete`] did not run.
+    #[error("the Silicon Accounts token issuer is not known")]
+    UnknownIssuer,
     /// The hardened HTTP client could not be constructed.
     #[error("failed to construct provider HTTP client")]
     HttpClient,

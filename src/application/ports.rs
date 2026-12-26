@@ -51,6 +51,9 @@ pub struct AuthenticationRequest {
     pub scope: String,
     /// The route changes who can see or reach something: check revocation online.
     pub sensitive: bool,
+    /// The request only reads. While another read asks about the same sign-in, it may wait for
+    /// that answer instead of asking too. A request that changes something always asks itself.
+    pub shares: bool,
 }
 
 /// How the caller authenticated.

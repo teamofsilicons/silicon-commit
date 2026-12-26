@@ -187,10 +187,7 @@ pub(crate) async fn report(
         } else {
             format!("{} ({})", actor.actor.id, actor.uuid())
         };
-        let via = actor
-            .via_app()
-            .map(|app| format!(" via {app}"))
-            .unwrap_or_default();
+        let via = actor.via_app().map_or_default(|app| format!(" via {app}"));
         let body = format!(
             "{}\n\nReporter: {reporter}{via}\nPR: {}",
             input.message,

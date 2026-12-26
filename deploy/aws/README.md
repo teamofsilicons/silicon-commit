@@ -2,7 +2,7 @@
 
 > **This describes the previous machine.** Since 2026-12-25 production runs on a shared machine, set up as in
 > [`deploy/shared-host`](../shared-host/README.md). The EC2 instance named below no longer exists, and
-> `backend.commit.teamofsilicons.com` now answers that the old service is retired.
+> the addresses and settings below, and the scripts here, are from before the address change of 2026-12-26.
 
 Production API: https://api.commit.teamofsilicons.com/api/v1/ (Silicon Accounts events arrive at
 https://api.commit.teamofsilicons.com/webhook/). Documentation: https://docs.commit.teamofsilicons.com.
@@ -47,7 +47,7 @@ an artifact, or build and push it yourself:
 aws ecr get-login-password --profile silicon-production --region us-east-1 |
   docker login --username AWS --password-stdin 234951665042.dkr.ecr.us-east-1.amazonaws.com
 
-docker buildx build --platform linux/arm64 --push \
+docker buildx build --file deploy/shared-host/Dockerfile --platform linux/arm64 --push \
   --build-arg GIT_COMMIT_SHA="$(git rev-parse HEAD)" \
   -t "234951665042.dkr.ecr.us-east-1.amazonaws.com/silicon-commit:$(git rev-parse --short HEAD)" .
 ```

@@ -742,9 +742,7 @@ async fn link_plain(
         table = column.table,
         account = column.account,
         principal = column.principal,
-        extra = extra
-            .map(|condition| format!("AND {condition}"))
-            .unwrap_or_default(),
+        extra = extra.map_or_default(|condition| format!("AND {condition}")),
     )))
     .execute(connection)
     .await?
@@ -766,12 +764,10 @@ async fn link_ranked(
         let _ = write!(text, " AND other.{key} = t.{key}");
         text
     });
-    let candidate_filter = filter
-        .map(|filter| format!(" AND {}", qualified("t", filter)))
-        .unwrap_or_default();
-    let other_filter = filter
-        .map(|filter| format!(" AND {}", qualified("other", filter)))
-        .unwrap_or_default();
+    let candidate_filter =
+        filter.map_or_default(|filter| format!(" AND {}", qualified("t", filter)));
+    let other_filter =
+        filter.map_or_default(|filter| format!(" AND {}", qualified("other", filter)));
     let candidates = format!(
         r"
         SELECT t.ctid AS row_ref, c.new_account AS target,

@@ -12,7 +12,7 @@ import { SECRET, applyTestEnv } from "./env";
 applyTestEnv();
 
 const ACCOUNT = { uuid: "nln", kind: "carbon" as const, id: "c:ada", display_name: "Ada", pfp_url: null, custodian: null };
-const session = (overrides: Partial<StoredSession> = {}): StoredSession => ({ v: 1, at: "eyJ.a.b", rt: "sar_1", ae: Date.now() + 30 * 60_000, re: Date.now() + 86_400_000, scope: "profile", acct: ACCOUNT, ...overrides });
+const session = (overrides: Partial<StoredSession> = {}): StoredSession => ({ v: 1, ab: "http://127.0.0.1:9589", at: "eyJ.a.b", rt: "sar_1", ae: Date.now() + 30 * 60_000, re: Date.now() + 86_400_000, scope: "profile", acct: ACCOUNT, ...overrides });
 
 test("return paths stay on this site and off the sign-in routes", () => {
   assert.equal(safeReturnPath("/items/itm_1?tab=sharing#top"), "/items/itm_1?tab=sharing#top");
@@ -53,7 +53,7 @@ test("cookies are httpOnly, SameSite=Lax, named after the app, and __Host- over 
   clearSession(cleared);
   assert.match(cleared.headers.get("set-cookie") ?? "", /webkit_session=;.*Max-Age=0/i);
 
-  applyTestEnv({ PUBLIC_URL: "https://webkit.example" });
+  applyTestEnv({ SILICON_COMMIT_URL: "https://webkit.example" });
   try {
     assert.equal(sessionCookieName(), "__Host-webkit_session");
     const secure = NextResponse.next();

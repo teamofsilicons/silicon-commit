@@ -60,6 +60,7 @@ async function tokenCall(form: Record<string, string>, headers: Record<string, s
     session: {
       v: 1,
       ...(previous?.sid ? { sid: previous.sid } : {}),
+      ab: env.accountsApiUrl,
       at: body.access_token,
       rt: body.refresh_token,
       ae: accessEnds,

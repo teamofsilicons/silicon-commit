@@ -4,7 +4,8 @@
 use std::collections::BTreeSet;
 
 use serde_json::Value;
-use sqlx::{FromRow, PgConnection, PgExecutor};
+use silicon_commit_client::endpoints;
+use sqlx::{FromRow, PgConnection, PgExecutor, Row as _};
 use time::OffsetDateTime;
 
 use crate::{
@@ -61,7 +62,7 @@ impl AccountRow {
                 ActorId::from_persisted(self.public_id),
             ),
             display_name: self.display_name,
-            pfp_url: self.pfp_url,
+            pfp_url: current_photo_url(self.pfp_url),
             email: self.email,
             status: self.status,
             custodian: self.custodian_uuid.map(account_uuid).transpose()?,
@@ -69,6 +70,18 @@ impl AccountRow {
             refreshed_at: self.refreshed_at,
             accounts_version: self.accounts_version,
         })
+    }
+}
+
+/// A saved photo link as it works today. Photos uploaded to our Silicon Accounts moved with its
+/// backend to another address, and saved links are translated when they are read, never rewritten:
+/// an older version may still run beside this one. Every other link stays as it is.
+pub(crate) fn current_photo_url(saved: String) -> String {
+    match saved.strip_prefix(endpoints::ACCOUNTS_URL) {
+        Some(path) if path.starts_with("/v1/photos/") => {
+            format!("{}{path}", endpoints::ACCOUNTS_BACKEND_URL)
+        }
+        _ => saved,
     }
 }
 
@@ -113,6 +126,69 @@ where
     .await?
     .map(AccountRow::into_stored)
     .transpose()
+}
+
+/// Everything Commit's database knows that decides whether, and as whom, an account may act.
+pub(crate) struct Standing {
+    /// The account got another uuid; this one no longer signs in.
+    pub(crate) retired: bool,
+    pub(crate) account: Option<StoredAccount>,
+    pub(crate) lifecycle: Lifecycle,
+    /// Silicons it is the custodian of, by whether their details are recent enough.
+    pub(crate) managed: BTreeSet<AccountUuid>,
+    pub(crate) stale_managed: Vec<AccountUuid>,
+}
+
+/// Reads an account's [`Standing`], all of it at one moment: every request does this, so it is one
+/// query. `managed_silicons` and `stale_managed` below read the last two again.
+pub(crate) async fn standing(
+    pool: &sqlx::PgPool,
+    uuid: &AccountUuid,
+) -> Result<Standing, AppError> {
+    let row = sqlx::query(
+        r"
+        SELECT EXISTS (SELECT 1 FROM commit.accounts_uuid128_map WHERE old_uuid = $1) AS retired,
+               account.uuid, account.kind, account.public_id, account.display_name, account.pfp_url,
+               account.email, account.status, account.custodian_uuid, account.revoked_before,
+               account.refreshed_at, account.accounts_version,
+               lifecycle.revoked_before AS all_revoked_before, lifecycle.access_removed_at,
+               lifecycle.deleted_at,
+               ARRAY(SELECT silicon.uuid FROM commit.accounts AS silicon
+                      WHERE silicon.custodian_uuid = $1 AND silicon.kind = 'silicon' AND silicon.status = 'active'
+                        AND silicon.refreshed_at >= transaction_timestamp() - interval '10 minutes') AS managed,
+               ARRAY(SELECT silicon.uuid FROM commit.accounts AS silicon
+                      WHERE silicon.custodian_uuid = $1 AND silicon.kind = 'silicon' AND silicon.status = 'active'
+                        AND silicon.refreshed_at < transaction_timestamp() - interval '10 minutes'
+                      ORDER BY silicon.refreshed_at LIMIT 100) AS stale_managed
+          FROM (SELECT $1::text AS uuid) AS asked
+          LEFT JOIN commit.accounts AS account ON account.uuid = asked.uuid
+          LEFT JOIN commit.account_lifecycle AS lifecycle ON lifecycle.uuid = asked.uuid
+        ",
+    )
+    .bind(uuid.as_str())
+    .fetch_one(pool)
+    .await?;
+    let account = row
+        .try_get::<Option<String>, _>("uuid")?
+        .map(|_| AccountRow::from_row(&row)?.into_stored())
+        .transpose()?;
+    let uuids = |column: &str| -> Result<Vec<AccountUuid>, AppError> {
+        row.try_get::<Vec<String>, _>(column)?
+            .into_iter()
+            .map(account_uuid)
+            .collect()
+    };
+    Ok(Standing {
+        retired: row.try_get("retired")?,
+        account,
+        lifecycle: Lifecycle {
+            revoked_before: row.try_get("all_revoked_before")?,
+            access_removed_at: row.try_get("access_removed_at")?,
+            deleted_at: row.try_get("deleted_at")?,
+        },
+        managed: uuids("managed")?.into_iter().collect(),
+        stale_managed: uuids("stale_managed")?,
+    })
 }
 
 /// The Silicons whose custodian is `custodian`, as known to Commit.
@@ -536,17 +612,10 @@ pub(crate) async fn forget(
 }
 
 /// Durable pre-first-use lifecycle state; it must not depend on a profile row existing.
-#[derive(sqlx::FromRow)]
 pub(crate) struct Lifecycle {
     pub(crate) revoked_before: Option<OffsetDateTime>,
     pub(crate) access_removed_at: Option<OffsetDateTime>,
     pub(crate) deleted_at: Option<OffsetDateTime>,
-}
-pub(crate) async fn lifecycle(
-    pool: &sqlx::PgPool,
-    uuid: &AccountUuid,
-) -> Result<Option<Lifecycle>, AppError> {
-    Ok(sqlx::query_as("SELECT revoked_before,access_removed_at,deleted_at FROM commit.account_lifecycle WHERE uuid=$1").bind(uuid.as_str()).fetch_optional(pool).await?)
 }
 pub(crate) async fn block_access(
     connection: &mut PgConnection,
@@ -571,4 +640,30 @@ pub(crate) async fn stale_managed(
 ) -> Result<Vec<AccountUuid>, AppError> {
     sqlx::query_scalar::<_,String>("SELECT uuid FROM commit.accounts WHERE custodian_uuid=$1 AND kind='silicon' AND status='active' AND refreshed_at < transaction_timestamp()-interval '10 minutes' ORDER BY refreshed_at LIMIT 100")
         .bind(custodian.as_str()).fetch_all(pool).await?.into_iter().map(account_uuid).collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::current_photo_url;
+
+    #[test]
+    fn only_photos_of_our_accounts_follow_its_backend() {
+        assert_eq!(
+            current_photo_url("https://accounts.teamofsilicons.com/v1/photos/a/b.png?v=2".into()),
+            "https://backend.accounts.teamofsilicons.com/v1/photos/a/b.png?v=2"
+        );
+        for kept in [
+            "",
+            "https://backend.accounts.teamofsilicons.com/v1/photos/a.png",
+            "https://iris.teamofsilicons.com/carbon/a.svg",
+            "https://accounts.teamofsilicons.com/v1/photos",
+            "https://accounts.teamofsilicons.com/v2/photos/a.png",
+            "https://accounts.teamofsilicons.com.example.org/v1/photos/a.png",
+            "http://accounts.teamofsilicons.com/v1/photos/a.png",
+            "https://accounts.example.org/v1/photos/a.png",
+            "https://example.org/?u=https://accounts.teamofsilicons.com/v1/photos/a.png",
+        ] {
+            assert_eq!(current_photo_url(kept.into()), kept);
+        }
+    }
 }

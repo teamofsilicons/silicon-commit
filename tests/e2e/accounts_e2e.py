@@ -174,7 +174,8 @@ class Run:
 
     def cli(self, home, *args, stdin=None, timeout=90, extra_env=None):
         env = {"PATH": "/usr/bin:/bin", "HOME": str(home), "SILICON_HOME": str(home),
-               "COMMIT_API_URL": self.cfg["api_url"], "ACCOUNTS_URL": self.cfg["accounts_url"], **(extra_env or {})}
+               "SILICON_COMMIT_BACKEND_URL": self.cfg["api_url"],
+               "SILICON_ACCOUNTS_BACKEND_URL": self.cfg["accounts_api_url"], **(extra_env or {})}
         result = subprocess.run([str(self.bin), *args], input=stdin, capture_output=True, text=True, env=env,
                                 cwd=home, timeout=timeout, check=False)
         self.log("cli", args=list(args), exit=result.returncode, stdout=result.stdout[-4000:],
@@ -456,7 +457,8 @@ class Run:
         c1 = self.carbon("c1")
         home = self.home("c1-cli")
         env = {"PATH": "/usr/bin:/bin", "HOME": str(home), "SILICON_HOME": str(home),
-               "COMMIT_API_URL": self.cfg["api_url"], "ACCOUNTS_URL": self.cfg["accounts_url"]}
+               "SILICON_COMMIT_BACKEND_URL": self.cfg["api_url"],
+               "SILICON_ACCOUNTS_BACKEND_URL": self.cfg["accounts_api_url"]}
         process = subprocess.Popen([str(self.bin), "login", "--json"], env=env, cwd=home, stdout=subprocess.PIPE,
                                    stderr=subprocess.PIPE, text=True)
         events = []

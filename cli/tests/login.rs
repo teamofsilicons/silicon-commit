@@ -78,9 +78,9 @@ async fn device_login_waits_through_pending_and_slow_down_then_saves_a_private_s
     let output = home
         .command()
         .args([
-            "--accounts-url",
+            "--accounts-backend-url",
             &accounts.uri(),
-            "--api-url",
+            "--backend-url",
             &api.uri(),
             "login",
             "--scope",
@@ -121,7 +121,7 @@ async fn device_login_waits_through_pending_and_slow_down_then_saves_a_private_s
     assert_eq!(result["verified"], true);
     assert_eq!(result["refresh_expires_at"], "2029-03-25T02:33:57Z");
     let saved = home.read_session(None);
-    assert_eq!(saved["version"], 2);
+    assert_eq!(saved["version"], 3);
     assert_eq!(saved["refresh_token"], "sar_device");
     assert_eq!(saved["accounts_url"], accounts.uri());
     assert_eq!(saved["api_url"], api.uri());
@@ -156,8 +156,8 @@ async fn device_login_reports_denied_and_expired_codes_and_saves_nothing() {
         device_poll(&accounts, oauth_error(answer, "No.")).await;
         let output = home
             .command()
-            .env("ACCOUNTS_URL", accounts.uri())
-            .env("COMMIT_API_URL", "http://127.0.0.1:9")
+            .env("SILICON_ACCOUNTS_BACKEND_URL", accounts.uri())
+            .env("SILICON_COMMIT_BACKEND_URL", "http://127.0.0.1:9")
             .arg("login")
             .output()
             .unwrap();
@@ -204,8 +204,8 @@ async fn silicons_sign_in_with_a_short_lived_token_on_stdin_as_a_public_client()
     me_endpoint(&api, "eyJ.silicon.access").await;
     let configure = |command: &mut std::process::Command| {
         command
-            .env("ACCOUNTS_URL", accounts.uri())
-            .env("COMMIT_API_URL", api.uri())
+            .env("SILICON_ACCOUNTS_BACKEND_URL", accounts.uri())
+            .env("SILICON_COMMIT_BACKEND_URL", api.uri())
             .env("SILICON_HOME", home.0.join("silicon"));
     };
     let mut piped = home.command();
@@ -278,7 +278,7 @@ async fn refused_short_lived_tokens_explain_why_and_how_to_mint_a_new_one() {
     for (slt, description, reason) in cases {
         let mut command = home.command();
         command
-            .env("ACCOUNTS_URL", accounts.uri())
+            .env("SILICON_ACCOUNTS_BACKEND_URL", accounts.uri())
             .args(["login", "--slt-stdin", "--json"]);
         let output = with_stdin(command, slt);
         assert_eq!(output.status.code(), Some(1));
@@ -295,7 +295,7 @@ async fn refused_short_lived_tokens_explain_why_and_how_to_mint_a_new_one() {
         );
         let text = home
             .command()
-            .env("ACCOUNTS_URL", accounts.uri())
+            .env("SILICON_ACCOUNTS_BACKEND_URL", accounts.uri())
             .args(["login", "--slt", slt])
             .output()
             .unwrap();
@@ -318,7 +318,9 @@ async fn refused_short_lived_tokens_explain_why_and_how_to_mint_a_new_one() {
         ),
     ] {
         let mut command = home.command();
-        command.env("ACCOUNTS_URL", accounts.uri()).args(&args);
+        command
+            .env("SILICON_ACCOUNTS_BACKEND_URL", accounts.uri())
+            .args(&args);
         let output = match input {
             Some(text) => with_stdin(command, text),
             None => command.output().unwrap(),
@@ -373,7 +375,7 @@ async fn signing_in_again_replaces_the_session_and_ends_the_previous_sign_in() {
     let output = home
         .command()
         .args([
-            "--accounts-url",
+            "--accounts-backend-url",
             &accounts.uri(),
             "login",
             "--slt",
@@ -412,7 +414,7 @@ async fn no_save_prints_the_tokens_once_and_writes_nothing() {
     let output = home
         .command()
         .args([
-            "--accounts-url",
+            "--accounts-backend-url",
             &accounts.uri(),
             "login",
             "--slt",

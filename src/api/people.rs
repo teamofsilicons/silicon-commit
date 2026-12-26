@@ -6,9 +6,9 @@ use super::{
 use crate::{
     application::{
         accounts::{account_field_error, authentication_error},
-        ports::{InboundCredential, VerifiedActor},
+        ports::{InboundCredential, ProviderError, ResolvedAccount, VerifiedActor},
     },
-    domain::ActorId,
+    domain::{ActorId, validation::ensure_item_count},
     error::AppError,
     infrastructure::clients::collaboration::Collaboration,
 };
@@ -18,11 +18,15 @@ use axum::{
     http::{HeaderMap, header},
     response::{IntoResponse, Response},
 };
+use futures_util::{StreamExt as _, stream};
 use reqwest::Method;
 use secrecy::{ExposeSecret, SecretString};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
-use std::collections::{BTreeMap, HashSet};
+use std::{
+    collections::{BTreeMap, HashSet},
+    sync::Arc,
+};
 use uuid::Uuid;
 
 type Data = Result<Json<Value>, AppError>;
@@ -243,7 +247,12 @@ pub(super) async fn photo(
 pub(super) async fn organizations(State(state): State<AppState>, headers: HeaderMap) -> Data {
     let (actor, access) = caller(&state, &headers, "commit.organizations.read").await?;
     let ctx = gateway(&state)?
-        .organizations(&state.app_id, access.expose_secret(), actor.uuid().as_str())
+        .organizations(
+            &state.app_id,
+            &access,
+            actor.uuid().as_str(),
+            crate::request_context::reads(),
+        )
         .await?;
     Ok(Json(
         json!({"organizations":ctx.organizations,"groups":ctx.groups,"share_targets":ctx.share_targets}),
@@ -321,7 +330,11 @@ async fn ranked(
           AND (p.peer IS NOT NULL OR commit.in_circle($1,a.uuid))").bind(owner).fetch_all(&state.pool).await?;
     let mut people: BTreeMap<_, _> = rows
         .into_iter()
-        .map(|person| (person.uuid.clone(), person))
+        .map(|mut person| {
+            person.pfp_url =
+                crate::infrastructure::postgres::accounts::current_photo_url(person.pfp_url);
+            (person.uuid.clone(), person)
+        })
         .collect();
     if connected(state, actor).await? {
         let read_proof = proof(state, access, false).await?;
@@ -428,52 +441,142 @@ pub(super) async fn resolve(
         .resolve_account(&id, None)
         .await
         .map_err(|e| match e {
-            crate::application::ports::ProviderError::UnknownAccount { .. } => AppError::NotFound,
+            ProviderError::UnknownAccount { .. } => AppError::NotFound,
             other => account_field_error("id", other),
         })?;
-    let mut person = Person {
-        uuid: account.actor.uuid.as_str().into(),
-        id: account.actor.id.as_str().into(),
-        kind: account.actor.actor_type.to_string(),
-        display_name: account.display_name,
-        pfp_url: account.pfp_url,
-        ..Person::default()
-    };
+    let mut person = Person::from(account);
     if connected(&state, &actor).await? {
         let read_proof = proof(&state, &access, false).await?;
-        let client = gateway(&state)?;
-        match client
-            .contacts_json(
-                read_proof.expose_secret(),
-                Method::GET,
-                &["contacts", &person.uuid],
-                &[],
-                None,
-            )
-            .await
-        {
-            Ok(saved) => person.contact(&saved),
-            Err(AppError::NotFound) => {
-                let profile = client
-                    .contacts_json(
-                        read_proof.expose_secret(),
-                        Method::GET,
-                        &["lookup"],
-                        &[("q", person.uuid.clone())],
-                        None,
-                    )
-                    .await?;
-                person.display_name = profile["display_name"]
-                    .as_str()
-                    .unwrap_or(&person.display_name)
-                    .to_owned();
-                person.pfp_url = profile["pfp_url"]
-                    .as_str()
-                    .unwrap_or(&person.pfp_url)
-                    .to_owned();
-            }
-            Err(e) => return Err(e),
-        }
+        add_contact(gateway(&state)?, &read_proof, &mut person).await?;
     }
     Ok(Json(json!(person)))
+}
+impl From<ResolvedAccount> for Person {
+    fn from(account: ResolvedAccount) -> Self {
+        Self {
+            uuid: account.actor.uuid.as_str().into(),
+            id: account.actor.id.as_str().into(),
+            kind: account.actor.actor_type.to_string(),
+            display_name: account.display_name,
+            pfp_url: account.pfp_url,
+            ..Self::default()
+        }
+    }
+}
+/// What the caller's address book says about a person: the saved contact, or the current profile.
+async fn add_contact(
+    client: &Collaboration,
+    read_proof: &SecretString,
+    person: &mut Person,
+) -> Result<(), AppError> {
+    let saved = client
+        .contacts_json(
+            read_proof.expose_secret(),
+            Method::GET,
+            &["contacts", &person.uuid],
+            &[],
+            None,
+        )
+        .await;
+    match saved {
+        Ok(saved) => person.contact(&saved),
+        Err(AppError::NotFound) => {
+            let profile = client
+                .contacts_json(
+                    read_proof.expose_secret(),
+                    Method::GET,
+                    &["lookup"],
+                    &[("q", person.uuid.clone())],
+                    None,
+                )
+                .await?;
+            if let Some(name) = profile["display_name"].as_str() {
+                name.clone_into(&mut person.display_name);
+            }
+            if let Some(picture) = profile["pfp_url"].as_str() {
+                picture.clone_into(&mut person.pfp_url);
+            }
+        }
+        Err(e) => return Err(e),
+    }
+    Ok(())
+}
+
+/// How many ids one call may name.
+const MOST_IDS: usize = 100;
+/// How many people are looked up side by side for one call.
+const AT_ONCE: usize = 5;
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct Ids {
+    ids: Vec<String>,
+}
+#[derive(Default, Serialize)]
+struct People {
+    /// By the id each was asked with.
+    people: BTreeMap<String, Person>,
+    not_found: Vec<String>,
+}
+/// The same as [`resolve`] for up to [`MOST_IDS`] ids: one access check, one question about the
+/// caller's address book and at most one proof for it. An id the single call refuses because it names
+/// nobody who can be shown is listed instead. Any other failure fails the call, so that nobody is
+/// reported as missing who is not.
+pub(super) async fn resolve_many(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    StrictJson(body): StrictJson<Ids>,
+) -> Data {
+    let (actor, access) = caller(&state, &headers, "commit.people.read").await?;
+    ensure_item_count("ids", body.ids.len(), 1, MOST_IDS)?;
+    let mut ids = BTreeMap::new();
+    for (index, text) in body.ids.iter().enumerate() {
+        let id = ActorId::new(text.trim()).map_err(|_| AppError::Validation {
+            details: json!({ (format!("ids[{index}]")): "Enter an account ID or UUID." }),
+        })?;
+        ids.insert(text.trim().to_owned(), id);
+    }
+    let mut found = Vec::with_capacity(ids.len());
+    let mut answer = People::default();
+    let mut accounts = stream::iter(ids)
+        .map(|(asked, id)| {
+            let identity = Arc::clone(&state.identity);
+            async move { (asked, identity.resolve_account(&id, None).await) }
+        })
+        .buffer_unordered(AT_ONCE);
+    while let Some((asked, account)) = accounts.next().await {
+        match account {
+            Ok(account) => found.push((asked, Person::from(account))),
+            Err(ProviderError::UnknownAccount { .. } | ProviderError::UnusableAccount { .. }) => {
+                answer.not_found.push(asked);
+            }
+            Err(other) => return Err(account_field_error("ids", other)),
+        }
+    }
+    if !found.is_empty() && connected(&state, &actor).await? {
+        let read_proof = proof(&state, &access, false).await?;
+        let client = gateway(&state)?;
+        let mut contacts = stream::iter(found)
+            .map(|(asked, mut person)| {
+                let read_proof = &read_proof;
+                async move {
+                    let result = add_contact(client, read_proof, &mut person).await;
+                    (asked, result.map(|()| person))
+                }
+            })
+            .buffer_unordered(AT_ONCE);
+        while let Some((asked, person)) = contacts.next().await {
+            match person {
+                Ok(person) => {
+                    answer.people.insert(asked, person);
+                }
+                Err(AppError::NotFound) => answer.not_found.push(asked),
+                Err(e) => return Err(e),
+            }
+        }
+    } else {
+        answer.people.extend(found);
+    }
+    answer.not_found.sort_unstable();
+    Ok(Json(json!(answer)))
 }

@@ -12,6 +12,7 @@ export { appConfig };
 
 export const BASE = process.env.E2E_BASE_URL ?? "http://127.0.0.1:4140";
 export const ACCOUNTS = process.env.E2E_ACCOUNTS_URL ?? "http://localhost:9590";
+export const ACCOUNTS_BACKEND = process.env.E2E_ACCOUNTS_BACKEND_URL ?? "http://127.0.0.1:9589";
 const MESSAGING = process.env.E2E_MESSAGING_URL ?? "http://127.0.0.1:9592";
 
 /** A fresh address per run, named after the app: the stack is shared by every app's tests. */

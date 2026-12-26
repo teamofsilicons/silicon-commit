@@ -5,7 +5,13 @@
 
 mod common;
 
-use std::{sync::Arc, time::Duration};
+use std::{
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    },
+    time::Duration,
+};
 
 use anyhow::{Context as _, ensure};
 use axum::{
@@ -146,6 +152,16 @@ impl Accounts {
     async fn start(accounts: &[&Account]) -> Self {
         let server = MockServer::start().await;
         let key = signing_key(7);
+        // The issuer comes with the keys, from what the backend says about itself.
+        Mock::given(method("GET"))
+            .and(path("/.well-known/openid-configuration"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                "issuer": ISSUER, "authorization_endpoint": format!("{ISSUER}/authorize"),
+                "token_endpoint": format!("{}/v1/oauth/token", server.uri()),
+                "jwks_uri": format!("{}/.well-known/jwks.json", server.uri()),
+            })))
+            .mount(&server)
+            .await;
         Mock::given(method("GET"))
             .and(path("/.well-known/jwks.json"))
             .respond_with(
@@ -272,8 +288,9 @@ fn test_router(
     collaboration: bool,
 ) -> anyhow::Result<Router> {
     let settings = AccountsSettings {
-        issuer: ISSUER.to_owned(),
-        api_url: accounts.server.uri().parse()?,
+        issuer: Some(ISSUER.to_owned()),
+        pages_url: None,
+        backend_url: accounts.server.uri().parse()?,
         app_id: "commit".to_owned(),
         app_secret: Some(SecretString::from(APP_SECRET)),
         webhook_secret: webhook.then(|| SecretString::from(WEBHOOK_SECRET)),
@@ -319,7 +336,7 @@ fn test_router(
         "http://127.0.0.1:4141/api/v1".parse()?,
     )
     .with_webhook_secret(settings.webhook_secret.clone())
-    .with_accounts("commit", ISSUER);
+    .with_accounts("commit", ISSUER, accounts.server.uri());
     let state = if collaboration {
         state.with_collaboration_origins(&accounts.server.uri(), &accounts.server.uri())?
     } else {
@@ -331,7 +348,8 @@ fn test_router(
         cors_allowed_origins: vec![],
         request_timeout: Duration::from_secs(10),
         max_body_bytes: 1_048_576,
-        concurrency_limit: 8,
+        concurrency_limit: 16,
+        shutdown_delay: Duration::ZERO,
         shutdown_timeout: Duration::from_secs(1),
     };
     Ok(api::router(state, &server)?)
@@ -1677,6 +1695,150 @@ async fn changes_that_widen_access_never_rest_on_a_cached_answer() -> anyhow::Re
 }
 
 #[tokio::test]
+async fn reads_at_the_same_moment_share_one_check_and_changes_never_do() -> anyhow::Result<()> {
+    let Some(pool) = test_pool().await? else {
+        return Ok(());
+    };
+    let ada = Account::carbon("ada");
+    let accounts = Accounts::start(&[&ada]).await;
+    let token = accounts.token(&ada);
+    let credential = bearer(&token);
+    // Slow enough that requests made together are all waiting for the same answer.
+    Mock::given(method("GET"))
+        .and(path("/v1/userinfo"))
+        .respond_with(
+            ResponseTemplate::new(200)
+                .set_delay(Duration::from_millis(500))
+                .set_body_json(ada.app_view()),
+        )
+        .with_priority(1)
+        .mount(&accounts.server)
+        .await;
+    let active = Arc::new(AtomicBool::new(true));
+    let says = Arc::clone(&active);
+    Mock::given(method("POST"))
+        .and(path("/v1/oauth/introspect"))
+        .respond_with(move |_: &wiremock::Request| {
+            ResponseTemplate::new(200)
+                .set_delay(Duration::from_millis(500))
+                .set_body_json(json!({
+                    "active": says.load(Ordering::SeqCst), "client_id": "commit", "token_type": "access_token"
+                }))
+        })
+        .with_priority(1)
+        .mount(&accounts.server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/v1/integrations/commit/me"))
+        .respond_with(
+            ResponseTemplate::new(200)
+                .set_delay(Duration::from_millis(500))
+                .set_body_json(json!({
+                    "account_uuid": ada.uuid, "organizations": [], "groups": [], "share_targets": []
+                })),
+        )
+        .with_priority(1)
+        .mount(&accounts.server)
+        .await;
+    let app = test_router(&pool, &accounts, "", false, true)?;
+    let read = || {
+        let (app, credential) = (app.clone(), credential.clone());
+        tokio::spawn(async move {
+            call(
+                &app,
+                Method::GET,
+                "/api/v1/todos",
+                Some(&credential),
+                None,
+                &[],
+            )
+            .await
+        })
+    };
+    let asked = async || {
+        let mut asked = (0, 0, 0);
+        for request in accounts
+            .server
+            .received_requests()
+            .await
+            .unwrap_or_default()
+        {
+            match request.url.path() {
+                "/v1/oauth/introspect" => asked.0 += 1,
+                "/v1/integrations/commit/me" => asked.1 += 1,
+                "/v1/userinfo" => asked.2 += 1,
+                _ => {}
+            }
+        }
+        asked
+    };
+
+    // Ten at once: one question to Accounts, one to Organizations, one for the account's details.
+    let together: Vec<_> = (0..10).map(|_| read()).collect();
+    for reply in together {
+        let reply = reply.await??;
+        ensure!(reply.status == StatusCode::OK, "{}", reply.body);
+    }
+    ensure!(asked().await == (1, 1, 1), "{:?}", asked().await);
+
+    // Nothing is remembered: the next read asks again.
+    ensure!(read().await??.status == StatusCode::OK);
+    ensure!(asked().await == (2, 2, 1), "{:?}", asked().await);
+
+    // A change asks for itself, also while a read is waiting.
+    let waiting = read();
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    let change = call(
+        &app,
+        Method::POST,
+        "/api/v1/todos",
+        Some(&credential),
+        Some(json!({"title": "A change", "assigned_to": ada.id})),
+        &[],
+    )
+    .await?;
+    ensure!(change.status == StatusCode::CREATED, "{}", change.body);
+    ensure!(waiting.await??.status == StatusCode::OK);
+    ensure!(asked().await == (4, 4, 1), "{:?}", asked().await);
+
+    // Somebody who leaves does not take the answer from the others.
+    let leaves = read();
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    let stays = read();
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    leaves.abort();
+    ensure!(leaves.await.is_err(), "the first read was still waiting");
+    ensure!(stays.await??.status == StatusCode::OK);
+    ensure!(asked().await == (5, 5, 1), "{:?}", asked().await);
+
+    // A lost sign-in counts for the very next read.
+    active.store(false, Ordering::SeqCst);
+    let refused = read().await??;
+    ensure!(
+        refused.status == StatusCode::UNAUTHORIZED && refused.code() == "token_revoked",
+        "{}",
+        refused.body
+    );
+    // What Accounts reports by webhook counts for reads that share a check that said yes.
+    active.store(true, Ordering::SeqCst);
+    let first = read();
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    sqlx::query("INSERT INTO commit.account_lifecycle(uuid,revoked_before) VALUES($1,now()) ON CONFLICT(uuid) DO UPDATE SET revoked_before=now()")
+        .bind(&ada.uuid)
+        .execute(&pool)
+        .await?;
+    for reply in [first, read()] {
+        let reply = reply.await??;
+        ensure!(
+            reply.status == StatusCode::UNAUTHORIZED && reply.code() == "session_ended",
+            "{}",
+            reply.body
+        );
+    }
+    Ok(())
+}
+
+#[tokio::test]
 async fn a_custodian_new_to_commit_can_use_it_right_after_a_transfer() -> anyhow::Result<()> {
     let Some(pool) = test_pool().await? else {
         return Ok(());
@@ -2612,6 +2774,55 @@ async fn boards_connect_teams_contacts_and_cross_project_work() -> anyhow::Resul
         saved["display_name"] == "Marigold"
             && saved["pfp_url"] == format!("/api/v1/contacts/photos/{contact_photo}")
     );
+    // Several at once: the same answer for each, one check and one proof for all of them.
+    let asked = async || {
+        let requests = accounts.server.received_requests().await;
+        let count = |path: &str| {
+            requests
+                .iter()
+                .flatten()
+                .filter(|request| request.url.path() == path)
+                .count()
+        };
+        (
+            count("/v1/oauth/introspect"),
+            count("/v1/proofs/user-verification"),
+        )
+    };
+    let before = asked().await;
+    let several = workflow_request(
+        &app,
+        Method::POST,
+        "people/resolve",
+        &admin,
+        Some(json!({"ids":[peer.id, format!(" {} ", peer.uuid), "c:nobody-has-this-id", "no id"]})),
+    )
+    .await?;
+    ensure!(
+        several
+            == json!({
+                "people": {&peer.id: saved, &peer.uuid: saved},
+                "not_found": ["c:nobody-has-this-id", "no id"],
+            }),
+        "{several}"
+    );
+    ensure!(asked().await == (before.0 + 1, before.1 + 1));
+    for ids in [json!([]), json!([peer.id, " "]), json!(vec!["c:ada"; 101])] {
+        let refused = call(
+            &app,
+            Method::POST,
+            "/api/v1/people/resolve",
+            Some(&bearer(&admin)),
+            Some(json!({ "ids": ids })),
+            &[],
+        )
+        .await?;
+        ensure!(
+            refused.status == StatusCode::UNPROCESSABLE_ENTITY,
+            "{}",
+            refused.body
+        );
+    }
     workflow_request(
         &app,
         Method::POST,
@@ -2748,5 +2959,62 @@ async fn invitations_rank_by_two_sent_plus_received_then_recency() -> anyhow::Re
     invite(&subject, &outgoing.id).await?;
     let highest = workflow_request(&app, Method::GET, "people", &subject, None).await?;
     ensure!(highest["items"][0]["uuid"] == outgoing.uuid && highest["items"][0]["sent"] == 2);
+    Ok(())
+}
+
+#[tokio::test]
+async fn saved_photo_links_are_translated_when_read_and_never_rewritten() -> anyhow::Result<()> {
+    const SAVED: &str = "https://accounts.teamofsilicons.com/v1/photos/";
+    const CURRENT: &str = "https://backend.accounts.teamofsilicons.com/v1/photos/";
+    let Some(pool) = test_pool().await? else {
+        return Ok(());
+    };
+    let ada = Account::carbon("photo-ada");
+    let scout = Account::silicon("photo-scout", &ada);
+    let accounts = Accounts::start(&[&ada, &scout]).await;
+    let app = router(&pool, &accounts, "", false)?;
+    let (ada_token, scout_token) = (accounts.token(&ada), accounts.token(&scout));
+    for (account, token) in [(&ada, &ada_token), (&scout, &scout_token)] {
+        accounts.userinfo(token, account).await;
+        workflow_request(&app, Method::GET, "me", token, None).await?;
+        sqlx::query("UPDATE commit.accounts SET pfp_url = $2 || uuid || '.png' WHERE uuid = $1")
+            .bind(&account.uuid)
+            .bind(SAVED)
+            .execute(&pool)
+            .await?;
+    }
+
+    let me = workflow_request(&app, Method::GET, "me", &ada_token, None).await?;
+    ensure!(
+        me["pfp_url"] == format!("{CURRENT}{}.png", ada.uuid),
+        "{me}"
+    );
+    let people = workflow_request(&app, Method::GET, "people", &ada_token, None).await?;
+    let suggested = people["items"]
+        .as_array()
+        .context("suggestions")?
+        .iter()
+        .find(|person| person["uuid"] == scout.uuid)
+        .context("the Silicon is suggested to its custodian")?;
+    ensure!(
+        suggested["pfp_url"] == format!("{CURRENT}{}.png", scout.uuid),
+        "{suggested}"
+    );
+
+    // Not even a refresh from Silicon Accounts that carries no photo saves the translated link.
+    sqlx::query("UPDATE commit.accounts SET refreshed_at = 'epoch' WHERE uuid = $1")
+        .bind(&ada.uuid)
+        .execute(&pool)
+        .await?;
+    let refreshed = workflow_request(&app, Method::GET, "me", &ada_token, None).await?;
+    ensure!(refreshed["pfp_url"] == me["pfp_url"], "{refreshed}");
+    for account in [&ada, &scout] {
+        let saved: String =
+            sqlx::query_scalar("SELECT pfp_url FROM commit.accounts WHERE uuid = $1")
+                .bind(&account.uuid)
+                .fetch_one(&pool)
+                .await?;
+        ensure!(saved == format!("{SAVED}{}.png", account.uuid), "{saved}");
+    }
     Ok(())
 }

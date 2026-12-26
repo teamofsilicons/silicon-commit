@@ -3,7 +3,7 @@
  * Everything is read from lib/app.config.ts, so these tests keep working when an app adopts the kit.
  */
 import { expect, test } from "@playwright/test";
-import { ACCOUNTS, appConfig, BASE, sameOrigin } from "./support";
+import { ACCOUNTS, ACCOUNTS_BACKEND, appConfig, BASE, sameOrigin } from "./support";
 
 const home = appConfig.home;
 
@@ -23,7 +23,7 @@ test("the landing page says what the app is, how to install it and how to sign i
 
   const headers = response!.headers();
   expect(headers["content-security-policy"]).toMatch(/script-src 'self' 'nonce-[^']+' 'strict-dynamic'/);
-  expect(headers["content-security-policy"]).toContain(`img-src 'self' data: blob: ${ACCOUNTS} https://iris.teamofsilicons.com`);
+  expect(headers["content-security-policy"]).toContain(`img-src 'self' data: blob: ${ACCOUNTS_BACKEND} https://iris.teamofsilicons.com`);
   expect(headers["content-security-policy"]).toContain("frame-ancestors 'none'");
   expect(headers["x-frame-options"]).toBe("DENY");
   expect(headers["x-content-type-options"]).toBe("nosniff");

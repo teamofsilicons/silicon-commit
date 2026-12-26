@@ -6,10 +6,11 @@ use serde_json::{Value, json};
 use silicon_commit_client::auth::{
     APP_ID, AccountLink, AccountsAuth, DEFAULT_ACCOUNTS_URL, DeviceEvent, SignIn, peek_claims,
 };
-use silicon_commit_client::{DEFAULT_API_URL, Error as ClientError, ExposeSecret as _};
+use silicon_commit_client::{DEFAULT_API_URL, Error as ClientError, ExposeSecret as _, endpoints};
 
 use crate::output::{CARBON_LOGIN, CliError, SILICON_LOGIN, now, print_json, rfc3339};
 use crate::session::{self, Loaded, StoredSession};
+use crate::settings::{self, Settings};
 use crate::{LoginArgs, LogoutArgs, Root, StatusArgs, api, docs, state};
 
 pub const LOGIN_HELP: &str = "\
@@ -32,7 +33,7 @@ Examples:
   commit login
   commit login --scope email --open
   silicon-accounts login --app commit -q | commit --profile scout login --slt-stdin
-  ACCOUNTS_URL=http://localhost:9590 COMMIT_API_URL=http://127.0.0.1:4141 commit login";
+  commit --accounts-backend-url http://127.0.0.1:9589 --backend-url http://127.0.0.1:4141 login";
 
 pub const STATUS_HELP: &str = "\
 Without --offline, a session about to expire is refreshed and the Commit API is asked to
@@ -47,72 +48,99 @@ JSON, signed out (exit 0):
   (session_ended, legacy_session, unreadable_session, signed_in_elsewhere, token_rejected)
 Without --json the exit status is 0 when signed in and 1 when not.";
 
-/// Where requests go: explicit flag or environment, else the saved session's, else production.
+/// The addresses someone chose: a flag, else the environment, else `commit config`.
+#[derive(Default)]
+pub struct Chosen {
+    api_url: Option<String>,
+    accounts_url: Option<String>,
+}
+
+impl Chosen {
+    /// What was chosen for this command; fails when the saved settings cannot be read.
+    pub fn read(root: &Root) -> Result<Self, CliError> {
+        Ok(Self::with(root, settings::load()?))
+    }
+
+    fn with(root: &Root, saved: Settings) -> Self {
+        // clap already put the flag before the environment.
+        let pick = |given: &Option<String>, saved: Option<String>| {
+            let some =
+                |url: String| Some(endpoints::plain(&url).to_owned()).filter(|v| !v.is_empty());
+            given
+                .clone()
+                .and_then(some)
+                .or_else(|| saved.and_then(some))
+        };
+        Self {
+            api_url: pick(&root.backend_url, saved.backend_url),
+            accounts_url: pick(&root.accounts_backend_url, saved.accounts_backend_url),
+        }
+    }
+}
+
+/// Where requests go: what was chosen, else the saved session's addresses, else production.
 pub struct Targets {
+    /// Commit's backend.
     pub api_url: String,
+    /// The Silicon Accounts backend.
     pub accounts_url: String,
 }
 
-pub fn targets(root: &Root, saved: Option<&StoredSession>) -> Targets {
-    let pick = |explicit: &Option<String>, saved: Option<&str>, default: &str| {
-        explicit
-            .as_deref()
-            .map(str::trim)
-            .filter(|v| !v.is_empty())
-            .or(saved)
-            .unwrap_or(default)
-            .trim_end_matches('/')
-            .to_owned()
+pub fn targets(chosen: &Chosen, saved: Option<&StoredSession>) -> Targets {
+    let pick = |chosen: &Option<String>, saved: Option<&str>, default: &str| {
+        chosen.as_deref().or(saved).unwrap_or(default).to_owned()
     };
     Targets {
         api_url: pick(
-            &root.api_url,
+            &chosen.api_url,
             saved.map(|s| s.api_url.as_str()),
             DEFAULT_API_URL,
         ),
         accounts_url: pick(
-            &root.accounts_url,
+            &chosen.accounts_url,
             saved.map(|s| s.accounts_url.as_str()),
             DEFAULT_ACCOUNTS_URL,
         ),
     }
 }
 
+/// How the CLI names the Silicon Accounts behind a backend: the hosted one by its pages,
+/// any other by the backend address itself (nothing is asked over the network).
+pub fn accounts_name(backend: &str) -> &str {
+    if endpoints::is_hosted_accounts(backend) {
+        endpoints::ACCOUNTS_URL
+    } else {
+        backend
+    }
+}
+
 /// Compares API URLs given as an origin or `…/api/v1`.
 pub fn same_api(a: &str, b: &str) -> bool {
     let norm = |v: &str| {
-        let v = v.trim().trim_end_matches('/');
+        let v = endpoints::plain(v);
         v.strip_suffix("/api/v1").unwrap_or(v).to_ascii_lowercase()
     };
     norm(a) == norm(b)
 }
 
-fn same_accounts(a: &str, b: &str) -> bool {
-    a.trim()
-        .trim_end_matches('/')
-        .eq_ignore_ascii_case(b.trim().trim_end_matches('/'))
-}
-
-/// The saved session belongs to other servers than the ones explicitly asked for.
-pub fn elsewhere(root: &Root, session: &StoredSession) -> Option<CliError> {
-    let api = root.api_url.as_deref().filter(|v| !v.trim().is_empty());
-    let accounts = root
-        .accounts_url
-        .as_deref()
-        .filter(|v| !v.trim().is_empty());
+/// The saved session belongs to other servers than the chosen ones, so its tokens stay here.
+pub fn elsewhere(chosen: &Chosen, session: &StoredSession) -> Option<CliError> {
+    let api = chosen.api_url.as_deref();
+    let accounts = chosen.accounts_url.as_deref();
     let api_differs = api.is_some_and(|v| !same_api(v, &session.api_url));
-    let accounts_differs = accounts.is_some_and(|v| !same_accounts(v, &session.accounts_url));
+    let accounts_differs =
+        accounts.is_some_and(|v| !endpoints::same_accounts(v, &session.accounts_url));
     (api_differs || accounts_differs).then(|| {
         CliError::new(
             "signed_in_elsewhere",
             format!(
-                "Profile `{}` is signed in for the Commit API at {} (Silicon Accounts at {}), not the one you asked for, so its session is not sent there.",
+                "Profile `{}` is signed in for the Commit backend at {} (Silicon Accounts at {}), not the one you asked for, so its session is not sent there.",
                 state::profile(),
                 session.api_url,
                 session.accounts_url
             ),
         )
-        .hint("Sign in for that server (`commit login` with the same --api-url/--accounts-url), use another --profile, or unset COMMIT_API_URL/ACCOUNTS_URL.")
+        .hint("Sign in for that server (`commit login` with the same addresses), use another --profile, or go back to the earlier addresses: the flags, SILICON_COMMIT_BACKEND_URL and SILICON_ACCOUNTS_BACKEND_URL, or `commit config show`.")
     })
 }
 
@@ -122,10 +150,15 @@ pub fn accounts(root: &Root, _json: bool) {
         Ok(Loaded::Session(session)) => Some(*session),
         _ => None,
     };
-    let targets = targets(root, saved.as_ref());
+    let chosen = Chosen::read(root).unwrap_or_else(|error| {
+        warn(false, &error.message);
+        Chosen::with(root, Settings::default())
+    });
+    let targets = targets(&chosen, saved.as_ref());
     print_json(&json!({
         "app_id": APP_ID,
-        "accounts_url": targets.accounts_url,
+        "accounts_url": accounts_name(&targets.accounts_url),
+        "accounts_backend_url": targets.accounts_url,
         "api_url": targets.api_url,
         "version": env!("CARGO_PKG_VERSION"),
         "command": "commit",
@@ -135,7 +168,7 @@ pub fn accounts(root: &Root, _json: bool) {
             "silicon": SILICON_LOGIN,
             "status": "commit login status --json",
         },
-        "docs": docs::DOCS_URL,
+        "docs": endpoints::docs_url(),
         "repository": docs::REPOSITORY_URL,
         "rust_client": docs::CLIENT_URL,
     }));
@@ -219,7 +252,7 @@ pub async fn login(root: &Root, args: &LoginArgs) -> Result<(), CliError> {
         Loaded::Session(previous) => Some(*previous),
         _ => None,
     };
-    let targets = targets(root, saved.as_ref());
+    let targets = targets(&Chosen::read(root)?, saved.as_ref());
     api::client(&targets.api_url, None)?;
     let auth = session::accounts_auth(&targets.accounts_url)?;
     let started = now();
@@ -250,7 +283,8 @@ pub async fn login(root: &Root, args: &LoginArgs) -> Result<(), CliError> {
             "scope": sign_in.scope,
             "account": sign_in.account,
             "app_id": APP_ID,
-            "accounts_url": session.accounts_url,
+            "accounts_url": accounts_name(&session.accounts_url),
+            "accounts_backend_url": session.accounts_url,
             "api_url": session.api_url,
         }));
         return Ok(());
@@ -390,7 +424,7 @@ fn signed_in_text(session: &StoredSession, verified: bool) -> String {
         ("uuid", session.account.uuid.clone()),
         ("profile", state::profile().to_owned()),
         ("api", session.api_url.clone()),
-        ("accounts", session.accounts_url.clone()),
+        ("accounts", accounts_name(&session.accounts_url).to_owned()),
         (
             "access token",
             format!(
@@ -496,7 +530,7 @@ async fn token_status(root: &Root, token: &str, offline: bool) -> Result<Value, 
             ),
         ));
     }
-    let api_url = targets(root, None).api_url;
+    let api_url = targets(&Chosen::read(root)?, None).api_url;
     let mut value = json!({
         "authenticated": true,
         "uuid": claims.sub,
@@ -562,13 +596,13 @@ async fn session_status(root: &Root, offline: bool) -> Result<Value, CliError> {
     if saved.ended.is_some() {
         return Ok(signed_out("session_ended", &saved.ended_error().message));
     }
-    if elsewhere(root, &saved).is_some() {
+    if elsewhere(&Chosen::read(root)?, &saved).is_some() {
         return Ok(json!({
             "authenticated": false,
             "reason": "signed_in_elsewhere",
-            "message": format!("Profile `{}` is signed in for another Commit API or Silicon Accounts.", state::profile()),
+            "message": format!("Profile `{}` is signed in for another Commit backend or Silicon Accounts.", state::profile()),
             "session_api_url": saved.api_url,
-            "session_accounts_url": saved.accounts_url,
+            "session_accounts_url": accounts_name(&saved.accounts_url),
         }));
     }
     if offline {
@@ -787,21 +821,21 @@ mod tests {
     #[test]
     fn api_urls_compare_by_origin_with_or_without_the_api_path() {
         assert!(same_api(
-            "https://api.commit.teamofsilicons.com",
-            "https://api.commit.teamofsilicons.com/api/v1/"
+            "https://Backend.commit.teamofsilicons.com",
+            "https://backend.commit.teamofsilicons.com/api/v1/"
         ));
         assert!(same_api(
             "http://127.0.0.1:4141/",
             "http://127.0.0.1:4141/api/v1"
         ));
         assert!(!same_api("http://127.0.0.1:4141", "http://127.0.0.1:4142"));
-        assert!(same_accounts(
-            "http://localhost:9590/",
+        assert_eq!(
+            accounts_name(endpoints::ACCOUNTS_BACKEND_URL),
+            endpoints::ACCOUNTS_URL
+        );
+        assert_eq!(
+            accounts_name("http://localhost:9590"),
             "http://localhost:9590"
-        ));
-        assert!(!same_accounts(
-            "http://localhost:9590",
-            "https://accounts.teamofsilicons.com"
-        ));
+        );
     }
 }

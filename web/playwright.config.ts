@@ -37,16 +37,17 @@ const API_PORT = Number(process.env.COMMIT_API_PORT || 4141);
 const env = {
   APP_ID: pick("APP_ID", "commit")!,
   APP_SECRET: appSecret(),
-  ACCOUNTS_URL: pick("ACCOUNTS_URL", "http://localhost:9590")!,
-  ACCOUNTS_API_URL: pick("ACCOUNTS_API_URL", "http://127.0.0.1:9589")!,
-  APP_API_URL: `http://127.0.0.1:${API_PORT}/api`,
+  SILICON_ACCOUNTS_URL: pick("SILICON_ACCOUNTS_URL", "http://localhost:9590")!,
+  SILICON_ACCOUNTS_BACKEND_URL: pick("SILICON_ACCOUNTS_BACKEND_URL", "http://127.0.0.1:9589")!,
+  SILICON_COMMIT_BACKEND_URL: `http://127.0.0.1:${API_PORT}`,
   SESSION_SECRET: sessionSecret,
-  PUBLIC_URL: `http://127.0.0.1:${PORT}`,
+  SILICON_COMMIT_URL: `http://127.0.0.1:${PORT}`,
   EXTRA_IMG_ORIGINS: pick("EXTRA_IMG_ORIGINS", "http://127.0.0.1:9594")!,
 };
 // The tests read these too (e2e/support.ts).
-process.env.E2E_BASE_URL = env.PUBLIC_URL;
-process.env.E2E_ACCOUNTS_URL = env.ACCOUNTS_URL;
+process.env.E2E_BASE_URL = env.SILICON_COMMIT_URL;
+process.env.E2E_ACCOUNTS_URL = env.SILICON_ACCOUNTS_URL;
+process.env.E2E_ACCOUNTS_BACKEND_URL = env.SILICON_ACCOUNTS_BACKEND_URL;
 process.env.E2E_MESSAGING_URL = pick("MOCK_MESSAGING_URL", "http://127.0.0.1:9592");
 
 export default defineConfig({
@@ -56,7 +57,7 @@ export default defineConfig({
   fullyParallel: false,
   workers: 1,
   reporter: [["list"]],
-  use: { baseURL: env.PUBLIC_URL, headless: true, viewport: { width: 1440, height: 900 }, trace: "retain-on-failure", locale: "en-US", timezoneId: "Asia/Kolkata" },
+  use: { baseURL: env.SILICON_COMMIT_URL, headless: true, viewport: { width: 1440, height: 900 }, trace: "retain-on-failure", locale: "en-US", timezoneId: "Asia/Kolkata" },
   projects: [
     // Two Carbons sign in with an email code once per run; the specs continue as them (e2e/accounts.setup.ts).
     { name: "setup", testMatch: /accounts\.setup\.ts/, use: { browserName: "chromium" } },

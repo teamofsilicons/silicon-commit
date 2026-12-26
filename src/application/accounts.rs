@@ -241,14 +241,8 @@ impl AccountService {
             uuid: actor.uuid().clone(),
             id: actor.actor.id.clone(),
             kind: actor.actor.actor_type,
-            display_name: stored
-                .as_ref()
-                .map(|s| s.display_name.clone())
-                .unwrap_or_default(),
-            pfp_url: stored
-                .as_ref()
-                .map(|s| s.pfp_url.clone())
-                .unwrap_or_default(),
+            display_name: stored.as_ref().map_or_default(|s| s.display_name.clone()),
+            pfp_url: stored.as_ref().map_or_default(|s| s.pfp_url.clone()),
             email: stored.and_then(|s| s.email),
             custodian,
             silicons,

@@ -73,6 +73,7 @@ pub fn request(
         credential,
         scope: scope.to_owned(),
         sensitive,
+        shares: !sensitive && crate::request_context::reads(),
     })
 }
 

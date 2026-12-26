@@ -17,7 +17,7 @@ service ([`src/`](../src/README.md)).
 2. **Signing in:** `app/auth/sign-in` sends the browser to Silicon Accounts. `app/auth/callback` exchanges the code on the
    server and saves the session. `app/auth/refresh`, `session` and `sign-out` do the rest.
 3. **Data:** pages call `/api/...` on this site. `app/api/[...path]/route.ts` checks that the request comes from our own
-   pages, adds the access token, and passes it to the same path under `APP_API_URL`.
+   pages, adds the access token, and passes it to the same path on the Commit backend.
 4. **Screens** are in `components/product/`; each route in `app/(workspace)/` shows one of them. The shared design parts are
    the npm package `@teamofsilicons/silicon-ui` and, on top of it, `components/foundation/`.
 
@@ -46,15 +46,16 @@ TEST_STACK_JSON=/path/to/test-stack.json pnpm test:e2e
 | Setting | What it does |
 | --- | --- |
 | `APP_ID`, `APP_SECRET` | This app at Silicon Accounts (`APP_SECRET` is secret) |
-| `ACCOUNTS_URL`, `ACCOUNTS_API_URL` | Silicon Accounts, and optionally another address for server calls |
-| `APP_API_URL` | The Commit service, including `/api` |
-| `PUBLIC_URL` | This site's own address. Accounts must know `PUBLIC_URL/auth/callback` |
+| `SILICON_COMMIT_URL` | This site's own address. Required. Accounts must know `SILICON_COMMIT_URL/auth/callback` |
+| `SILICON_COMMIT_BACKEND_URL` | The Commit backend, without a path |
+| `SILICON_ACCOUNTS_BACKEND_URL` | The Silicon Accounts backend. Its sign-in page is read from it (`lib/server/accounts-pages.ts`) |
+| `SILICON_ACCOUNTS_URL` | The Silicon Accounts pages, only when they are not where its backend says |
 | `SESSION_SECRET` | Encrypts cookies and saved sessions (secret, at least 32 bytes). Changing it signs everyone out |
 | `EXTRA_IMG_ORIGINS`, `EXTRA_ORIGINS` | More sites that photos may load from, or that may send changes |
 | `REFRESH_STATE_TABLE`, `REFRESH_STATE_REGION`, `REFRESH_STATE_ROLE_ARN` | The DynamoDB table for sessions, and the AWS role that may use it |
 | `REFRESH_STATE_PATH` | A SQLite file for sessions instead, on a single machine |
 
-A few fixed links are in `lib/app.config.ts`, `lib/agent/files.ts`, `app/docs/page.tsx` and `proxy.ts` (default photos).
+Every default address is in `lib/endpoints.ts`.
 
 ## Where data is kept
 
@@ -68,6 +69,7 @@ DynamoDB, or `.dev/refresh-state.sqlite` during development.
   tabs or a lost answer do not end the sign-in.
 - If Accounts does not answer, the session stays and the page says to try again. Only a clear refusal signs someone out.
 - A 401 from the Commit service clears the session.
+- A session belongs to the Accounts backend that issued it. Pointing the site at another one signs everyone out.
 - Never start a secret's name with `NEXT_PUBLIC_`: Next.js would send it to the browser.
 - Merging to `main` did not redeploy the site when this was written.
 

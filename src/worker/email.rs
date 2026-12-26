@@ -1,10 +1,14 @@
 //! Bounded durable Postmark delivery; messages no longer allowed are suppressed in SQL.
-use secrecy::{ExposeSecret as _, SecretString};
+use crate::config::EmailSettings;
+use secrecy::ExposeSecret as _;
 use serde_json::{Value, json};
 use sqlx::PgPool;
 use std::time::Duration;
 /// Processes one queued message without logging addresses, content or secrets.
-pub(super) async fn process_once(pool: &PgPool) -> anyhow::Result<usize> {
+///
+/// The row stays locked until the result is committed, so no other worker sends it meanwhile.
+/// If this process is killed after Postmark accepted the message, the next worker sends it again.
+pub(super) async fn process_once(pool: &PgPool, settings: &EmailSettings) -> anyhow::Result<usize> {
     let mut tx = pool.begin().await?;
     let job: Option<Value> = sqlx::query_scalar("SELECT commit.claim_email()")
         .fetch_optional(&mut *tx)
@@ -20,16 +24,12 @@ pub(super) async fn process_once(pool: &PgPool) -> anyhow::Result<usize> {
         .as_str()
         .ok_or_else(|| anyhow::anyhow!("invalid email job"))?
         .parse()?;
-    let token = std::env::var("COMMIT_POSTMARK_SERVER_TOKEN")
-        .ok()
-        .filter(|v| !v.is_empty())
-        .map(SecretString::from);
-    let delivered = if let Some(token) = token {
+    let delivered = if let Some(token) = &settings.token {
         let http = reqwest::Client::builder()
             .timeout(Duration::from_secs(10))
             .redirect(reqwest::redirect::Policy::none())
             .build()?;
-        let response=http.post("https://api.postmarkapp.com/email").header("X-Postmark-Server-Token",token.expose_secret()).header("Accept","application/json").json(&json!({"From":"commit@teamofsilicons.com","To":job["recipient"],"Subject":job["subject"],"TextBody":job["body"],"MessageStream":"outbound","TrackOpens":false,"TrackLinks":"None","Metadata":{"commit_job_id":id.to_string()}})).send().await;
+        let response=http.post(settings.endpoint.clone()).header("X-Postmark-Server-Token",token.expose_secret()).header("Accept","application/json").json(&json!({"From":"commit@teamofsilicons.com","To":job["recipient"],"Subject":job["subject"],"TextBody":job["body"],"MessageStream":"outbound","TrackOpens":false,"TrackLinks":"None","Metadata":{"commit_job_id":id.to_string()}})).send().await;
         match response {
             Ok(r) if r.status().is_success() => {
                 r.json::<Value>().await.is_ok_and(|v| v["ErrorCode"] == 0)

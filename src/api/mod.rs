@@ -1,12 +1,16 @@
 //! HTTP routing and process lifecycle.
 
-use std::{future::IntoFuture as _, sync::Arc, time::Duration};
+use std::{
+    future::{Future, IntoFuture as _},
+    sync::Arc,
+    time::Duration,
+};
 
 use axum::{
     Json, Router,
     extract::{DefaultBodyLimit, Request, State},
     http::{
-        HeaderMap, HeaderName, HeaderValue, Method, StatusCode,
+        HeaderMap, HeaderName, HeaderValue, Method, StatusCode, Version as HttpVersion,
         header::{self, CONTENT_TYPE},
     },
     middleware::{self, Next},
@@ -15,6 +19,7 @@ use axum::{
 };
 use secrecy::SecretString;
 use serde::Serialize;
+use silicon_commit_client::endpoints;
 use sqlx::PgPool;
 use thiserror::Error;
 use tokio::{net::TcpListener, sync::Semaphore};
@@ -36,11 +41,13 @@ use crate::{
     },
     config::{RuntimeProfile, ServerSettings, Settings},
     error::AppError,
+    health,
     infrastructure::{
         clients::{ClientBuildError, accounts::AccountsIdentity},
         postgres,
     },
-    request_context, shutdown,
+    request_context,
+    shutdown::{self, Stopping},
 };
 
 mod accounts;
@@ -73,7 +80,9 @@ pub struct AppState {
     pub(crate) webhook_secret: Option<SecretString>,
     pub(crate) app_id: String,
     pub(crate) accounts_url: String,
+    pub(crate) accounts_backend_url: String,
     public_base_url: Url,
+    stopping: Stopping,
 }
 
 impl AppState {
@@ -103,8 +112,10 @@ impl AppState {
             accounts,
             webhook_secret: None,
             app_id: crate::config::DEFAULT_APP_ID.to_owned(),
-            accounts_url: crate::config::DEFAULT_ACCOUNTS_URL.to_owned(),
+            accounts_url: endpoints::ACCOUNTS_URL.to_owned(),
+            accounts_backend_url: endpoints::ACCOUNTS_BACKEND_URL.to_owned(),
             public_base_url: normalized_base_url(public_base_url),
+            stopping: Stopping::default(),
         }
     }
 
@@ -130,15 +141,17 @@ impl AppState {
         Ok(self)
     }
 
-    /// Sets the app id and the public Silicon Accounts URL clients sign in with.
+    /// Sets the app id, and the Silicon Accounts pages and backend clients sign in with.
     #[must_use]
     pub fn with_accounts(
         mut self,
         app_id: impl Into<String>,
         accounts_url: impl Into<String>,
+        accounts_backend_url: impl Into<String>,
     ) -> Self {
         self.app_id = app_id.into();
         self.accounts_url = accounts_url.into();
+        self.accounts_backend_url = accounts_backend_url.into();
         self
     }
 
@@ -202,7 +215,13 @@ impl AppState {
         .with_webhook_secret(integrations.accounts.webhook_secret.clone())
         .with_accounts(
             integrations.accounts.app_id.clone(),
-            integrations.accounts.issuer.clone(),
+            integrations
+                .accounts
+                .pages_url
+                .as_ref()
+                .ok_or(ClientBuildError::UnknownIssuer)?
+                .as_str(),
+            integrations.accounts.backend_url.as_str(),
         );
         state.collaboration =
             Some(crate::infrastructure::clients::collaboration::Collaboration::new()?);
@@ -260,9 +279,8 @@ impl AppState {
             && let (Some(client), crate::application::ports::InboundCredential::Bearer(token)) =
                 (&self.collaboration, &request.credential)
         {
-            use secrecy::ExposeSecret as _;
             let ctx = client
-                .organizations(&self.app_id, token.expose_secret(), actor.uuid().as_str())
+                .organizations(&self.app_id, token, actor.uuid().as_str(), request.shares)
                 .await?;
             for team in &ctx.share_targets {
                 if team.kind != "team" {
@@ -314,13 +332,13 @@ pub enum ApiBuildError {
     CorsOrigin,
 }
 
-/// Runs the API listener until shutdown and bounds connection draining.
+/// Runs the API listener until it is asked to stop, then finishes what it began.
 ///
 /// # Errors
 ///
 /// Returns an error when dependency composition, PostgreSQL connection, socket
 /// binding, serving, or graceful shutdown fails.
-pub async fn serve(settings: Settings) -> anyhow::Result<()> {
+pub async fn serve(mut settings: Settings) -> anyhow::Result<()> {
     for name in crate::config::retired_variables_still_set() {
         tracing::warn!(
             variable = name,
@@ -335,13 +353,41 @@ pub async fn serve(settings: Settings) -> anyhow::Result<()> {
     if settings.integrations.accounts.proof_issuers.is_empty() {
         tracing::info!("COMMIT_PROOF_ISSUERS is empty: no app may act for an account with a proof");
     }
+    let integrations = &mut settings.integrations;
+    crate::infrastructure::clients::discovery::complete(
+        &mut integrations.accounts,
+        integrations.connect_timeout,
+        integrations.request_timeout,
+    )
+    .await?;
     let pool = postgres::connect(&settings.database, "silicon-commit-api").await?;
     let state = AppState::from_settings(&settings, pool)?;
+    let stopping = state.stopping.clone();
     let app = router(state, &settings.server)?;
     let listener = TcpListener::bind(settings.server.bind_addr).await?;
     let local_addr = listener.local_addr()?;
     tracing::info!(%local_addr, "Silicon Commit API listening");
 
+    serve_until(
+        listener,
+        app,
+        &stopping,
+        shutdown::signal(),
+        &settings.server,
+    )
+    .await
+}
+
+/// Serves until `stop` resolves. From then on `/readyz` answers 503 while requests are still
+/// taken for `shutdown_delay`, the time a load balancer needs to choose other copies. Then
+/// nothing new is taken, and running requests may finish until `shutdown_timeout` after `stop`.
+async fn serve_until(
+    listener: TcpListener,
+    app: Router,
+    stopping: &Stopping,
+    stop: impl Future<Output = ()>,
+    settings: &ServerSettings,
+) -> anyhow::Result<()> {
     let (shutdown_sender, shutdown_receiver) = tokio::sync::oneshot::channel::<()>();
     let server = axum::serve(listener, app)
         .with_graceful_shutdown(async move {
@@ -352,10 +398,17 @@ pub async fn serve(settings: Settings) -> anyhow::Result<()> {
 
     tokio::select! {
         result = &mut server => result?,
-        () = shutdown::signal() => {
-            tracing::info!("shutdown requested; draining HTTP connections");
+        () = stop => {
+            stopping.begin();
+            let deadline = tokio::time::Instant::now() + settings.shutdown_timeout;
+            tracing::info!("shutdown requested; not ready any more");
+            tokio::select! {
+                result = &mut server => return Ok(result?),
+                () = tokio::time::sleep(settings.shutdown_delay) => {}
+            }
+            tracing::info!("draining HTTP connections");
             let _ = shutdown_sender.send(());
-            match tokio::time::timeout(settings.server.shutdown_timeout, &mut server).await {
+            match tokio::time::timeout_at(deadline, &mut server).await {
                 Ok(result) => result?,
                 Err(_) => return Err(anyhow::anyhow!("HTTP graceful shutdown deadline exceeded")),
             }
@@ -379,9 +432,15 @@ pub fn router(state: AppState, settings: &ServerSettings) -> Result<Router, ApiB
         .route("/work", get(boards::work))
         .route("/project-links", put(boards::links))
         .route("/people", get(people::suggest))
-        .route("/people/resolve", get(people::resolve))
+        .route(
+            "/people/resolve",
+            get(people::resolve).post(people::resolve_many),
+        )
         .route("/contacts", get(people::list).post(people::save))
-        .route("/contacts/connection", get(people::connection).put(people::connect))
+        .route(
+            "/contacts/connection",
+            get(people::connection).put(people::connect),
+        )
         .route("/contacts/photos/{id}", get(people::photo))
         .route("/organizations", get(people::organizations))
         .route("/openapi.yaml", get(openapi))
@@ -463,25 +522,64 @@ pub fn router(state: AppState, settings: &ServerSettings) -> Result<Router, ApiB
         .route("/obo/todos/create", post(todos::create))
         .route("/obo/todos/{todo_id}/read", get(todos::get))
         .route("/obo/todos/{todo_id}/update", patch(todos::update))
-        .route("/obo/todos/{todo_id}/delete", axum::routing::delete(todos::delete))
+        .route(
+            "/obo/todos/{todo_id}/delete",
+            axum::routing::delete(todos::delete),
+        )
         .route("/obo/todos/{todo_id}/notes/list", get(todos::list_notes))
         .route("/obo/todos/{todo_id}/notes/create", post(todos::add_note))
-        .route("/obo/notification-settings/read", get(notifications::get_settings))
-        .route("/obo/notification-settings/update", put(notifications::replace_settings))
-        .route("/obo/todos/{todo_id}/notification-subscription/read", get(notifications::get_todo_subscription))
-        .route("/obo/todos/{todo_id}/notification-subscription/update", put(notifications::replace_todo_subscription))
+        .route(
+            "/obo/notification-settings/read",
+            get(notifications::get_settings),
+        )
+        .route(
+            "/obo/notification-settings/update",
+            put(notifications::replace_settings),
+        )
+        .route(
+            "/obo/todos/{todo_id}/notification-subscription/read",
+            get(notifications::get_todo_subscription),
+        )
+        .route(
+            "/obo/todos/{todo_id}/notification-subscription/update",
+            put(notifications::replace_todo_subscription),
+        )
         .route("/obo/projects/list", get(projects::list))
         .route("/obo/projects/create", post(projects::create))
         .route("/obo/projects/{project_id}/read", get(projects::get))
         .route("/obo/projects/{project_id}/update", patch(projects::update))
-        .route("/obo/projects/{project_id}/diary/read", get(projects::get_diary))
-        .route("/obo/projects/{project_id}/diary/update", put(projects::replace_diary))
-        .route("/obo/projects/{project_id}/tasks/list", get(projects::list_tasks))
-        .route("/obo/projects/{project_id}/tasks/create", post(projects::create_task))
-        .route("/obo/projects/{project_id}/tasks/{task_id}/update", patch(projects::update_task))
-        .route("/obo/projects/{project_id}/blockers/create", post(projects::create_blocker))
-        .route("/obo/projects/{project_id}/updates/create", post(projects::create_update))
-        .route("/obo/projects/{project_id}/completion/create", post(projects::complete))
+        .route(
+            "/obo/projects/{project_id}/diary/read",
+            get(projects::get_diary),
+        )
+        .route(
+            "/obo/projects/{project_id}/diary/update",
+            put(projects::replace_diary),
+        )
+        .route(
+            "/obo/projects/{project_id}/tasks/list",
+            get(projects::list_tasks),
+        )
+        .route(
+            "/obo/projects/{project_id}/tasks/create",
+            post(projects::create_task),
+        )
+        .route(
+            "/obo/projects/{project_id}/tasks/{task_id}/update",
+            patch(projects::update_task),
+        )
+        .route(
+            "/obo/projects/{project_id}/blockers/create",
+            post(projects::create_blocker),
+        )
+        .route(
+            "/obo/projects/{project_id}/updates/create",
+            post(projects::create_update),
+        )
+        .route(
+            "/obo/projects/{project_id}/completion/create",
+            post(projects::complete),
+        )
         .layer(middleware::from_fn_with_state(
             state.clone(),
             contracts::negotiate,
@@ -493,6 +591,8 @@ pub fn router(state: AppState, settings: &ServerSettings) -> Result<Router, ApiB
         HeaderName::from_static("x-accounts-signature"),
     ];
     let concurrency = Arc::new(Semaphore::new(settings.concurrency_limit));
+    let health = health::routes(state.pool.clone(), state.stopping.clone());
+    let stopping = state.stopping.clone();
     let product_api = Router::new()
         .nest("/api/v1", api)
         .route("/webhook/", post(webhooks::receive))
@@ -508,8 +608,7 @@ pub fn router(state: AppState, settings: &ServerSettings) -> Result<Router, ApiB
     let app = Router::new()
         .route("/openapi.yaml", get(openapi))
         .route("/interface", get(interface_guide))
-        .route("/healthz", get(health))
-        .route("/readyz", get(readiness))
+        .merge(health)
         .merge(product_api)
         .fallback(not_found)
         .method_not_allowed_fallback(method_not_allowed)
@@ -522,7 +621,11 @@ pub fn router(state: AppState, settings: &ServerSettings) -> Result<Router, ApiB
         .layer(middleware::from_fn(request_id))
         .layer(cors_layer(settings)?)
         .layer(middleware::from_fn(ensure_response_request_id))
-        .layer(middleware::from_fn(no_store));
+        .layer(middleware::from_fn(no_store))
+        .layer(middleware::from_fn_with_state(
+            stopping,
+            close_connection_when_stopping,
+        ));
     Ok(app)
 }
 
@@ -537,24 +640,6 @@ async fn interface_guide() -> impl IntoResponse {
         [(header::CONTENT_TYPE, "text/plain; charset=utf-8")],
         include_str!("../../docs/INTERFACES.md"),
     )
-}
-
-async fn health() -> Json<Health> {
-    Json(Health { status: "ok" })
-}
-
-async fn readiness(State(state): State<AppState>) -> Response {
-    if postgres::ready(&state.pool).await {
-        Json(Health { status: "ready" }).into_response()
-    } else {
-        (
-            StatusCode::SERVICE_UNAVAILABLE,
-            Json(Health {
-                status: "not_ready",
-            }),
-        )
-            .into_response()
-    }
 }
 
 async fn version() -> Json<Version> {
@@ -576,11 +661,6 @@ async fn method_not_allowed() -> AppError {
 }
 
 #[derive(Debug, Serialize)]
-struct Health {
-    status: &'static str,
-}
-
-#[derive(Debug, Serialize)]
 struct Version {
     service: &'static str,
     api_version: &'static str,
@@ -591,11 +671,12 @@ struct Version {
 
 async fn request_id(mut request: Request, next: Next) -> Response {
     let generated = Uuid::now_v7().hyphenated().to_string();
+    let reads = request.method() == Method::GET;
     let request_id = match inbound_request_id(request.headers()) {
         Ok(Some(request_id)) => request_id,
         Ok(None) => generated,
         Err(error) => {
-            return request_context::scope(generated.clone(), async move {
+            return request_context::scope(generated.clone(), reads, async move {
                 let mut response = error.into_response();
                 insert_request_id(&mut response, &generated);
                 response
@@ -608,7 +689,7 @@ async fn request_id(mut request: Request, next: Next) -> Response {
             .headers_mut()
             .insert(REQUEST_ID_HEADER, header_value);
     }
-    request_context::scope(request_id.clone(), async move {
+    request_context::scope(request_id.clone(), reads, async move {
         let mut response = next.run(request).await;
         insert_request_id(&mut response, &request_id);
         response
@@ -621,6 +702,23 @@ async fn no_store(request: Request, next: Next) -> Response {
     response
         .headers_mut()
         .insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    response
+}
+
+/// Asks HTTP/1 clients to open their next connection elsewhere, so that none sends a request
+/// on a connection this copy is about to close.
+async fn close_connection_when_stopping(
+    State(stopping): State<Stopping>,
+    request: Request,
+    next: Next,
+) -> Response {
+    let one_connection_per_request = request.version() <= HttpVersion::HTTP_11;
+    let mut response = next.run(request).await;
+    if one_connection_per_request && stopping.is_set() {
+        response
+            .headers_mut()
+            .insert(header::CONNECTION, HeaderValue::from_static("close"));
+    }
     response
 }
 
@@ -1252,7 +1350,7 @@ mod tests {
                     )
                     .await?;
                 assert_eq!(response.status(), StatusCode::METHOD_NOT_ALLOWED);
-                assert!(identity.take_calls().is_empty());
+                assert_eq!(identity.take_calls(), [] as [(String, bool); 0]);
             }
         }
         for scope in action::ALL {
@@ -1326,14 +1424,17 @@ mod tests {
         assert_eq!(response.status(), StatusCode::BAD_REQUEST);
         let body = response_json(response).await?;
         assert_eq!(body["error"]["code"], "retired_header");
-        assert!(identity.take_calls().is_empty());
+        assert_eq!(identity.take_calls(), [] as [(String, bool); 0]);
         Ok(())
     }
 
     #[tokio::test]
     async fn accounts_metadata_is_public() -> anyhow::Result<()> {
-        let state = test_state(Arc::new(RecordingIdentity::default()))?
-            .with_accounts("commit", "http://localhost:9590");
+        let state = test_state(Arc::new(RecordingIdentity::default()))?.with_accounts(
+            "commit",
+            "http://localhost:9590/",
+            "http://127.0.0.1:9589/",
+        );
         let app = router(state, &test_server_settings(4096)?)?;
         let response = app
             .oneshot(
@@ -1346,6 +1447,13 @@ mod tests {
         let value = response_json(response).await?;
         assert_eq!(value["app_id"], "commit");
         assert_eq!(value["accounts_url"], "http://localhost:9590");
+        assert_eq!(value["accounts_backend_url"], "http://127.0.0.1:9589");
+        assert_eq!(value["authorize_url"], "http://localhost:9590/authorize");
+        assert_eq!(value["token_url"], "http://127.0.0.1:9589/v1/oauth/token");
+        assert_eq!(
+            value["device_authorization_url"],
+            "http://127.0.0.1:9589/v1/device/authorize"
+        );
         assert!(
             value["scopes"]
                 .as_array()
@@ -1533,6 +1641,97 @@ mod tests {
         Ok(())
     }
 
+    /// The status line and headers of a plain HTTP/1.1 request on its own connection.
+    async fn raw_request(address: std::net::SocketAddr, path: &str) -> anyhow::Result<String> {
+        use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
+
+        let mut connection = tokio::net::TcpStream::connect(address).await?;
+        let request = format!(
+            "GET {path} HTTP/1.1\r\nhost: commit.example\r\nauthorization: Bearer eyJ.test.token\r\n\r\n"
+        );
+        connection.write_all(request.as_bytes()).await?;
+        let mut answer = vec![0; 4_096];
+        let length = connection.read(&mut answer).await?;
+        Ok(String::from_utf8_lossy(&answer[..length]).to_ascii_lowercase())
+    }
+
+    #[tokio::test]
+    async fn stopping_answers_not_ready_then_finishes_running_requests() -> anyhow::Result<()> {
+        let identity = Arc::new(BlockingIdentity::new());
+        let state = test_state(Arc::clone(&identity))?;
+        let stopping = state.stopping.clone();
+        let mut settings = test_server_settings(64)?;
+        settings.request_timeout = Duration::from_secs(5);
+        settings.shutdown_delay = Duration::from_millis(400);
+        settings.shutdown_timeout = Duration::from_secs(5);
+        let app = router(state, &settings)?;
+        let listener = TcpListener::bind("127.0.0.1:0").await?;
+        let address = listener.local_addr()?;
+        let (stop, stopped) = tokio::sync::oneshot::channel::<()>();
+        let server = tokio::spawn(async move {
+            let stop = async move {
+                let _ = stopped.await;
+            };
+            serve_until(listener, app, &stopping, stop, &settings).await
+        });
+
+        let running = tokio::spawn(async move { raw_request(address, "/api/v1/todos").await });
+        tokio::time::timeout(Duration::from_secs(1), identity.entered.acquire())
+            .await??
+            .forget();
+        assert!(
+            !raw_request(address, "/healthz")
+                .await?
+                .contains("connection: close")
+        );
+
+        let _ = stop.send(());
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        // Still accepting, but no longer ready, and clients are asked to go elsewhere.
+        let ready = raw_request(address, "/readyz").await?;
+        assert!(ready.starts_with("http/1.1 503"), "{ready}");
+        let alive = raw_request(address, "/healthz").await?;
+        assert!(alive.starts_with("http/1.1 200"), "{alive}");
+        assert!(alive.contains("connection: close"), "{alive}");
+
+        tokio::time::sleep(Duration::from_millis(600)).await;
+        assert!(raw_request(address, "/healthz").await.is_err());
+        assert!(!server.is_finished());
+
+        identity.release.add_permits(1);
+        let answer = running.await??;
+        assert!(answer.starts_with("http/1.1 403"), "{answer}");
+        tokio::time::timeout(Duration::from_secs(1), server).await???;
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn stopping_gives_up_on_a_request_at_the_deadline() -> anyhow::Result<()> {
+        let identity = Arc::new(BlockingIdentity::new());
+        let state = test_state(Arc::clone(&identity))?;
+        let stopping = state.stopping.clone();
+        let mut settings = test_server_settings(64)?;
+        settings.request_timeout = Duration::from_secs(5);
+        settings.shutdown_delay = Duration::from_millis(100);
+        settings.shutdown_timeout = Duration::from_millis(300);
+        let app = router(state, &settings)?;
+        let listener = TcpListener::bind("127.0.0.1:0").await?;
+        let address = listener.local_addr()?;
+        let running = tokio::spawn(async move { raw_request(address, "/api/v1/todos").await });
+        let stop = async {
+            if let Ok(entered) = identity.entered.acquire().await {
+                entered.forget();
+            }
+        };
+
+        let started = std::time::Instant::now();
+        let result = serve_until(listener, app, &stopping, stop, &settings).await;
+        assert!(result.is_err());
+        assert!(started.elapsed() < Duration::from_secs(2));
+        running.abort();
+        Ok(())
+    }
+
     fn test_state<I>(identity: Arc<I>) -> anyhow::Result<AppState>
     where
         I: IdentityProvider + 'static,
@@ -1597,6 +1796,7 @@ mod tests {
             request_timeout: Duration::from_secs(1),
             max_body_bytes,
             concurrency_limit: 8,
+            shutdown_delay: Duration::ZERO,
             shutdown_timeout: Duration::from_secs(1),
         })
     }

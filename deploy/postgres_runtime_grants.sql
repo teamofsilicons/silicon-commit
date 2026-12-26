@@ -13,6 +13,11 @@
 --
 -- The named roles must already exist. This application-owned script never
 -- creates, alters, or assigns membership to cluster roles.
+--
+-- `commit-server migrate` runs this same file itself, as the owner of the
+-- database (src/infrastructure/postgres/runtime_rights.rs): the first SELECT up
+-- to \gset and everything from BEGIN to COMMIT. Keep it to these two parts, with
+-- plain SQL and the four variables in them.
 
 \if :{?database_name}
 \else
@@ -143,8 +148,10 @@ REVOKE ALL
             commit.notification_scope,
             commit.notification_subscription_level
     FROM :"api_role", :"worker_role";
-REVOKE ALL ON ALL FUNCTIONS IN SCHEMA commit FROM :"api_role", :"worker_role";
-REVOKE ALL ON ALL FUNCTIONS IN SCHEMA commit_private FROM :"api_role", :"worker_role";
+-- PostgreSQL lets everybody run a new function. The migrations take that away, but a database copied without its
+-- rights has it again.
+REVOKE ALL ON ALL FUNCTIONS IN SCHEMA commit FROM PUBLIC, :"api_role", :"worker_role";
+REVOKE ALL ON ALL FUNCTIONS IN SCHEMA commit_private FROM PUBLIC, :"api_role", :"worker_role";
 
 -- API: Silicon Accounts identities (accounts Commit has seen, the webhook inbox and the
 -- Silicon allow-list) and transactional product mutations. The IAM-era projections,
@@ -166,6 +173,11 @@ GRANT SELECT, INSERT, UPDATE
              commit.project_tasks,
              commit.silicon_notification_settings,
              commit.todo_notification_subscriptions
+    TO :"api_role";
+-- A CHECK rule runs its function as the user who writes the row. Both notification tables, which only the API writes,
+-- have a rule with this function. No right to its schema is needed for that.
+GRANT EXECUTE
+    ON FUNCTION commit_private.todo_status_array_is_unique(commit.todo_status[])
     TO :"api_role";
 GRANT SELECT, INSERT, DELETE
     ON TABLE commit.todo_attachments
@@ -273,7 +285,7 @@ GRANT EXECUTE ON FUNCTION commit.sunset_idle_contracts() TO :"api_role", :"worke
 GRANT SELECT, INSERT, UPDATE ON commit.email_preferences, commit.email_jobs TO :"api_role";
 GRANT UPDATE ON commit.email_jobs TO :"worker_role";
 GRANT SELECT (id,attempts) ON commit.email_jobs TO :"worker_role";
-GRANT EXECUTE ON FUNCTION commit.claim_email() TO :"worker_role";
+GRANT EXECUTE ON FUNCTION commit.claim_email(), commit.next_delivery_in() TO :"worker_role";
 
 GRANT EXECUTE ON FUNCTION commit.lock_notification_access(uuid) TO :"worker_role";
 

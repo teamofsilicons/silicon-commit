@@ -7,7 +7,7 @@ info:
     name: Proprietary
     identifier: LicenseRef-Proprietary
 servers:
-- url: https://api.commit.teamofsilicons.com/api/v1
+- url: https://backend.commit.teamofsilicons.com/api/v1
 security:
 - bearerAuth: []
 - proofAuth: []
@@ -443,6 +443,82 @@ paths:
           type: string
       security:
       - bearerAuth: []
+    post:
+      operationId: resolvePeople
+      tags:
+      - Workspace
+      summary: Read up to 100 people by their current ID or UUID
+      description: Each person is what GET /people/resolve shows for that ID. An ID that names nobody who can be shown is
+        listed in not_found and does not fail the call. Changes nothing and needs no Idempotency-Key.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required:
+              - ids
+              properties:
+                ids:
+                  type: array
+                  minItems: 1
+                  maxItems: 100
+                  items:
+                    type: string
+            example:
+              ids:
+              - c:ada
+              - si:scout
+              - c:nobody
+      responses:
+        '200':
+          description: Success.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - people
+                - not_found
+                properties:
+                  people:
+                    type: object
+                    description: By the ID you sent, without surrounding spaces.
+                    additionalProperties:
+                      $ref: '#/components/schemas/CommitPerson'
+                  not_found:
+                    type: array
+                    items:
+                      type: string
+              example:
+                people:
+                  c:ada:
+                    uuid: 0c6d3b0a-6f0c-4d6f-9a52-0f1c9b7f2a11
+                    id: c:ada
+                    kind: carbon
+                    display_name: Ada
+                    pfp_url: ''
+                    sent: 0
+                    received: 0
+                    last_invited_at: null
+                    trust: 5
+                  si:scout:
+                    uuid: 5b1f0a4e-93d4-4c58-8f0e-2f7a6f3d1c22
+                    id: si:scout
+                    kind: silicon
+                    display_name: Scout
+                    pfp_url: ''
+                    sent: 0
+                    received: 0
+                    last_invited_at: null
+                    trust: 0
+                not_found:
+                - c:nobody
+        default:
+          $ref: '#/components/responses/Error'
+      security:
+      - bearerAuth: []
   /organizations:
     get:
       operationId: organizationContext
@@ -798,7 +874,7 @@ paths:
         default: {$ref: '#/components/responses/Error'}
   /webhook/:
     servers:
-      - url: https://api.commit.teamofsilicons.com
+      - url: https://backend.commit.teamofsilicons.com
     post:
       tags: [Accounts]
       summary: Receive a Silicon Accounts account event
@@ -3674,10 +3750,11 @@ components:
           default: false
     AccountsMetadata:
       type: object
-      required: [app_id, accounts_url, authorize_url, token_url, device_authorization_url, scopes, credentials]
+      required: [app_id, accounts_url, accounts_backend_url, authorize_url, token_url, device_authorization_url, scopes, credentials]
       properties:
         app_id: {type: string, description: Commit's app id at Silicon Accounts.}
-        accounts_url: {type: string, format: uri, description: The Silicon Accounts URL access tokens are issued by.}
+        accounts_url: {type: string, format: uri, description: 'Silicon Accounts'' pages, where a Carbon signs in.'}
+        accounts_backend_url: {type: string, format: uri, description: 'Silicon Accounts'' backend, for sign-in and token calls.'}
         authorize_url: {type: string, format: uri}
         token_url: {type: string, format: uri}
         device_authorization_url: {type: string, format: uri}

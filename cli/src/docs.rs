@@ -2,10 +2,11 @@
 
 use std::path::PathBuf;
 
+use silicon_commit_client::endpoints;
+
 use crate::output::CliError;
 use crate::state;
 
-pub const DOCS_URL: &str = "https://docs.commit.teamofsilicons.com";
 pub const REPOSITORY_URL: &str = "https://github.com/teamofsilicons/silicon-commit";
 pub const CLIENT_URL: &str = "https://crates.io/crates/silicon-commit-client";
 
@@ -75,7 +76,8 @@ pub fn print(topic: &str) -> Result<(), CliError> {
         .hint(format!("Choose one of: {}.", names.join(", "))));
     };
     println!(
-        "{content}\n\nDocs: {DOCS_URL}\nSource: {REPOSITORY_URL}\nRust client: {CLIENT_URL}\nExplore: commit docs <topic>; commit <command> --help"
+        "{content}\n\nDocs: {}\nSource: {REPOSITORY_URL}\nRust client: {CLIENT_URL}\nExplore: commit docs <topic>; commit <command> --help",
+        endpoints::docs_url()
     );
     Ok(())
 }

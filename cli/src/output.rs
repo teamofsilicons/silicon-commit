@@ -176,7 +176,7 @@ impl From<ClientError> for CliError {
                 exit: 1,
             }),
             ClientError::Transport { .. } => Self::new(error.code(), error.to_string())
-                .hint("Check --api-url (COMMIT_API_URL) and your network, then retry; a write may or may not have been applied, so retry it with the same --idempotency-key."),
+                .hint("Check --backend-url (SILICON_COMMIT_BACKEND_URL) and your network, then retry; a write may or may not have been applied, so retry it with the same --idempotency-key."),
             _ => Self::new(error.code(), error.to_string()),
         }
     }

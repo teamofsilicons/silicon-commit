@@ -4,7 +4,7 @@ use std::num::NonZeroUsize;
 
 use sqlx::{FromRow, PgPool};
 
-use crate::config::WorkerSettings;
+use crate::{config::WorkerSettings, shutdown::Stopping};
 
 /// Prevents one scheduled cycle from monopolizing the database indefinitely
 /// when expired records arrive at least as fast as maintenance can remove them.
@@ -143,7 +143,7 @@ pub struct RetentionCycleReport {
 /// Drains full maintenance batches through successive bounded transactions.
 ///
 /// A cycle stops when every statement affects fewer rows than the configured
-/// batch, or after 128 passes. It yields between full passes so delivery and
+/// batch, after 128 passes, or when the process is stopping. It yields between full passes so delivery and
 /// shutdown tasks can run. Rows locked by another transaction may be skipped
 /// and are reconsidered on the next scheduled cycle.
 ///
@@ -153,6 +153,7 @@ pub struct RetentionCycleReport {
 pub async fn run_cycle(
     pool: &PgPool,
     policy: RetentionPolicy,
+    stopping: &Stopping,
 ) -> anyhow::Result<RetentionCycleReport> {
     sqlx::query("SELECT commit.sunset_idle_contracts()")
         .execute(pool)
@@ -163,7 +164,8 @@ pub async fn run_cycle(
         let report = run_once(pool, policy).await?;
         let reached_batch_limit = report.reached_batch_limit(policy.batch_size);
         totals.accumulate(report);
-        if !reached_batch_limit {
+        // What is left waits for the next cycle, here or in another worker.
+        if !reached_batch_limit || stopping.is_set() {
             return Ok(RetentionCycleReport {
                 passes: pass,
                 pass_budget_exhausted: false,
