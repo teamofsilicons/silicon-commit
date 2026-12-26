@@ -33,6 +33,7 @@ SCOUT = account("scout", "silicon", ADA)
 FAY, GUS, HAL, JUN = (account(name) for name in ("fay", "gus", "hal", "jun"))
 ROBO = account("robo", "silicon", FAY)
 ACCOUNTS = [ADA, BEA, CLEO, DORA, ELI, SCOUT, FAY, GUS, HAL, JUN, ROBO]
+TEAM = "team:acme/crew"  # only Fay is in it
 PHOTO = str(uuid.uuid5(uuid.NAMESPACE_DNS, "photo.test"))
 
 
@@ -164,7 +165,10 @@ class StandIn(http.server.BaseHTTPRequestHandler):
         if host == "organizations.test":
             who = subject(self.headers)
             time.sleep(SLOW if who is DORA else DELAY["check"])
-            return {"account_uuid": who["uuid"], "groups": [], "share_targets": [], "organizations": []}
+            if who is not FAY:
+                return {"account_uuid": who["uuid"], "groups": [], "share_targets": [], "organizations": []}
+            return {"account_uuid": who["uuid"], "groups": [TEAM], "organizations": [],
+                    "share_targets": [{"type": "team", "id": TEAM.removeprefix("team:"), "name": "Crew", "org_id": "acme"}]}
         if path == "/.well-known/openid-configuration":
             return {"issuer": ISSUER, "authorization_endpoint": ISSUER + "/authorize",
                     "token_endpoint": ISSUER + "/v1/oauth/token", "jwks_uri": ISSUER + "/.well-known/jwks.json"}

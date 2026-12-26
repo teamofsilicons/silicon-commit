@@ -16,7 +16,7 @@ import uuid
 import yaml
 
 from client import TOKENS, accounts_event, call, calls, send, until, webhook
-from stand_in import FAY, GUS, HAL, JUN, PHOTO, ROBO
+from stand_in import FAY, GUS, HAL, JUN, PHOTO, ROBO, TEAM
 
 MARK = "private-" + uuid.uuid4().hex[:10]  # part of everything Fay writes; nobody else may ever read it
 PUBLIC = "public"                          # no sign-in needed
@@ -228,6 +228,130 @@ def notifications(old):
         problems.append(f"the notification settings are not what Fay saved: {seen}")
 
 
+RULES = [{"scope": "status_updates"}, {"scope": "specific_statuses", "statuses": ["completed"]},
+         {"scope": "specific_statuses", "statuses": ["completed", "canceled", "in_progress", "blocked", "yet_to_do"]},
+         None, {"scope": "any_update"}]
+
+
+def choices(board):
+    """What a body or a filter lets people choose from: every value once, because each can take another way through the
+    database. After a change the same thing is read again and has to show it."""
+    def done(method, path, body=None, status=200, who=FAY, **headers):
+        reply = ask(method, path, who, body, **headers)
+        check(f"{method} {path} with {json.dumps(body)}", reply, status, secret=False)
+        return reply.body if isinstance(reply.body, dict) else {}
+
+    def change(path, body, status=200, who=FAY, **headers):
+        """Changes and reads again: every field of `body` is there."""
+        done("PATCH", path, body, status, who, **headers)
+        shown = done("GET", path, who=who)
+        for field, value in body.items():
+            if shown.get(field) != value:
+                problems.append(f"PATCH {path} with {field} = {value!r} shows {shown.get(field)!r}")
+
+    def rules(path, field, rest):
+        def plain(rule):
+            return rule and (rule["scope"], sorted(rule.get("statuses", [])))
+
+        for rule in RULES:
+            version = ask("GET", path, ROBO).headers.get("etag")
+            done("PUT", path, rest | {field: rule}, who=ROBO, if_match=version)
+            shown = done("GET", path, who=ROBO)
+            if field not in shown or plain(shown[field]) != plain(rule):
+                problems.append(f"PUT {path} with {rule} shows {shown}")
+        for statuses in ([], ["completed", "completed"]):
+            version = ask("GET", path, ROBO).headers.get("etag")
+            done("PUT", path, rest | {field: {"scope": "specific_statuses", "statuses": statuses}}, 422, ROBO, if_match=version)
+
+    watched = done("POST", "/todos", {"title": "Rules " + MARK, "assigned_to": FAY["id"]}, 201, ROBO)
+    rules(f"/todos/{watched['id']}/notification-subscription", "subscription", {})
+    rules("/notification-settings", "todo_list_subscription", {"webhook_url": "https://hook.test/robo"})
+
+    # Every action, role and progress mode of a board.
+    below = "/boards/" + done("POST", "/boards", {"name": "Below " + MARK, "parent_id": board})["id"]
+
+    def act(**body):
+        done("PATCH", below, {"revision": done("GET", below)["revision"], **body})
+        return done("GET", below)
+
+    if act(action="settings", name="Renamed " + MARK)["name"] != "Renamed " + MARK:
+        problems.append("a board kept its old name")
+    for mode in ("time", "hidden", "count"):
+        if act(action="settings", progress_mode=mode)["progress_mode"] != mode:
+            problems.append(f"a board does not show the progress mode {mode}")
+    for subject, key in ((GUS["id"], GUS["uuid"]), (TEAM, TEAM)):
+        for role in ("member", "admin"):
+            members = {one["subject"]: one["role"] for one in act(action="invite", subject=subject, role=role)["members"]}
+            if members.get(key) != role:
+                problems.append(f"{subject} should be {role}: {members}")
+        if any(one["subject"] == key for one in act(action="remove", subject=key)["members"]):
+            problems.append(f"{subject} is still on the board")
+
+    def category(name):
+        found = [one["id"] for one in done("GET", below)["categories"] if one["name"] == name]
+        if len(found) != 1:
+            problems.append(f"the category {name} is on the board {len(found)} times")
+        return found[0]
+
+    act(action="category_add", name="Old")
+    # Every field that a new project, task and todo can have.
+    common = {"description": "More " + MARK, "ideal_minutes": 30, "progress": 50}
+    files = ["https://files.test/one.png", "https://files.test/two.png?size=3"]
+    inner = common | {"title": "Inner " + MARK, "status": "in_progress", "assigned_to": GUS["id"]}
+    seeds = [common | {"title": "Outer " + MARK, "status": "blocked", "assigned_team": TEAM, "subtasks": [inner]}]
+    project = done("POST", "/projects", {
+        "name": "Full " + MARK, "description": "More " + MARK, "attachments": files, "private": False, "tasks": seeds,
+        "silicon_ids": [ROBO["id"]], "carbon_ids": [GUS["id"]], "team_ids": [TEAM], "categories": ["Old"],
+        "board_id": below.removeprefix("/boards/")}, 201)["id"]
+    todo = done("POST", "/todos", common | {
+        "title": "Full " + MARK, "assigned_to": GUS["id"], "status": "blocked", "attachments": files, "project_ids": [project],
+        "categories": ["Old"], "board_id": below.removeprefix("/boards/")}, 201)["id"]
+    act(action="category_edit", category_id=category("Old"), name="New")
+    for path in (f"/todos/{todo}", f"/projects/{project}"):
+        if done("GET", path).get("categories") != ["New"]:
+            problems.append(f"GET {path} does not show the new name of its category")
+    act(action="category_delete", category_id=category("New"))
+    for path in (f"/todos/{todo}", f"/projects/{project}"):
+        if done("GET", path).get("categories") != []:
+            problems.append(f"GET {path} still shows a deleted category")
+
+    # Every status, everywhere.
+    statuses = ("in_progress", "blocked", "canceled", "yet_to_do", "completed")
+    for status in statuses:
+        change(f"/todos/{todo}", {"status": status})
+        done("GET", f"/todos?view=all&status={status}")
+    change(f"/todos/{todo}", {"ideal_minutes": 45, "progress": None, "description": None, "title": "Changed " + MARK})
+    change(f"/todos/{todo}", {"attachments": files[:1]})
+    change(f"/todos/{todo}", {"attachments": []})
+    done("PATCH", f"/todos/{todo}", {"assigned_to": FAY["id"]})
+    for status in ("in_progress", "blocked", "canceled", "yet_to_start"):
+        change(f"/projects/{project}", {"status": status})
+    change(f"/projects/{project}", {"private": True, "description": "Changed " + MARK, "attachments": files[:1]})
+    for people in ({"silicon_ids": []}, {"carbon_ids": []}, {"team_ids": []}, {"silicon_ids": [ROBO["id"]], "carbon_ids": [GUS["id"]]}):
+        done("PATCH", f"/projects/{project}", people)
+    task = f"/projects/{project}/tasks/" + done("POST", f"/projects/{project}/tasks", inner, 201)["id"]
+    done("POST", f"/projects/{project}/tasks", common | {"title": "Child " + MARK, "parent_task_id": task.rsplit("/", 1)[1],
+                                                         "assigned_team": TEAM}, 201)
+    for status in statuses:
+        done("PATCH", task, {"status": status})
+    for body in ({"assigned_team": TEAM}, {"assigned_to": GUS["id"]}, {"assigned_to": None}, {"ideal_minutes": None, "progress": 10}):
+        done("PATCH", task, body)
+    for status in ("open", "resolved"):
+        done("POST", f"/projects/{project}/blockers", {"title": "Entry", "description": MARK, "status": status}, 201)
+    for remove in (False, True):
+        done("PUT", "/project-links", {"todo_ids": [watched["id"]], "project_ids": [project], "remove": remove}, who=FAY)
+        linked = done("GET", f"/todos/{watched['id']}").get("project_ids", [])
+        if (project in linked) == remove:
+            problems.append(f"PUT /project-links with remove = {remove} leaves {linked}")
+
+    # Every filter of the lists.
+    for view in ("assigned_to_me", "delegated_by_me", "all"):
+        done("GET", f"/todos?view={view}")
+    for value in ("kind=project", "kind=todo", "kind=task", "mine=true", "status=open", "status=active", "status=completed",
+                  "status=blocked", "status=canceled"):
+        done("GET", "/work?" + value)
+
+
 def proofs():
     """Another app acts for Fay: only where it may, and only with a proof that Silicon Accounts confirms."""
     proof = "Proof sap_" + FAY["uuid"]
@@ -379,8 +503,8 @@ if __name__ == "__main__":
         projects(board, old)
 
     steps += [("boards, todos and projects", lambda: product(False)), ("the same with the older names", lambda: product(True)),
-              ("proofs of other apps", proofs), ("messages from Silicon Accounts", accounts_webhook), ("edges", edges),
-              ("webhooks and emails", deliveries)]
+              ("every value to choose from", lambda: choices(board)), ("proofs of other apps", proofs),
+              ("messages from Silicon Accounts", accounts_webhook), ("edges", edges), ("webhooks and emails", deliveries)]
     for title, step in steps:
         print("   " + title)
         try:
