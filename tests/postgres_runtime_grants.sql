@@ -263,7 +263,7 @@ FROM missing
 
 \if :written_tables_can_run_their_functions
 \else
-  \echo :missing_function_rights
+  \warn :missing_function_rights
   \quit 3
 \endif
 
