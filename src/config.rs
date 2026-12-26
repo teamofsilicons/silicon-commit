@@ -1178,10 +1178,11 @@ mod tests {
 
     use super::{
         AccountsSettings, IntegrationSettings, LimitSettings, ProofIssuers, RETIRED_VARIABLES,
-        RuntimeEnvironment, RuntimeProfile, SettingsError, WorkerSettings, accounts_addresses,
-        environment_from_value, load_email_settings, parse_accounts_origin, parse_url_value,
-        public_base_url_of, validate_database_transport, validate_domain_limit_caps,
-        validate_i64_quantity, validate_integrations, validate_public_base_url, validate_shutdown,
+        RuntimeEnvironment, RuntimeProfile, RuntimeRoles, SettingsError, WorkerSettings,
+        accounts_addresses, environment_from_value, load_email_settings, load_runtime_roles,
+        parse_accounts_origin, parse_url_value, public_base_url_of, runtime_database_url,
+        validate_database_transport, validate_domain_limit_caps, validate_i64_quantity,
+        validate_integrations, validate_public_base_url, validate_shutdown,
         validate_worker_settings,
     };
 
@@ -1328,8 +1329,10 @@ mod tests {
             .chain(include_str!("../client/src/endpoints.rs").split('"'))
             .filter(|name| name.starts_with("COMMIT_") || name.starts_with("SILICON_"))
             .filter(|name| {
-                name.bytes()
-                    .all(|byte| byte.is_ascii_uppercase() || byte == b'_')
+                !name.ends_with('_')
+                    && name
+                        .bytes()
+                        .all(|byte| byte.is_ascii_uppercase() || byte == b'_')
             })
             .filter(|name| !RETIRED_VARIABLES.contains(name));
         for name in read {
