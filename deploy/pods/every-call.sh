@@ -1,18 +1,43 @@
 #!/bin/bash
-# Makes every API call of Commit at least once, against two copies of the pod image: the normal case, without a sign-in,
-# with somebody else's sign-in and with wrong input. Also messages from Silicon Accounts and the worker's timed work.
+# What Commit needs before it goes live, with the pod image:
+#   1. every API call at least once: the normal case, without a sign-in, with somebody else's sign-in and with wrong
+#      input. Also messages from Silicon Accounts and the worker's timed work
+#   2. everything stops, and one copy starts again with nothing kept: nothing is lost
+#   3. a filled database of today's version, copied into a new one: `migrate` twice, then one copy runs on it
 # Needs only Docker. See README.md.
 #
 #   deploy/pods/every-call.sh IMAGE
 . "$(dirname "$0")/test/stack.sh"
 
+# One line for every table: how many rows, and a checksum of all of them.
+contents() {
+  sql -d "$1" <<'SQL'
+SELECT format('%s.%s', schemaname, tablename), (xpath('//rows/text()', counted))[1], (xpath('//sum/text()', counted))[1]
+  FROM pg_tables, query_to_xml(format(
+         'SELECT count(*) AS rows, md5(string_agg(t::text, chr(10) ORDER BY t::text COLLATE "C")) AS sum FROM %I.%I AS t',
+         schemaname, tablename), false, false, '') AS counted
+ WHERE schemaname IN ('commit', 'commit_private', 'public') AND tablename <> '_sqlx_migrations' ORDER BY 1;
+SQL
+}
+stop_everything() { # stops every copy the normal way; each has to end by itself and without an error
+  local name
+  for name in api-1 api-2 worker-1 worker-2; do
+    docker inspect "commit-pods-$name" >/dev/null 2>&1 || continue
+    docker stop "commit-pods-$name" >/dev/null
+    [ "$(docker inspect -f '{{.State.ExitCode}} {{.State.OOMKilled}}' "commit-pods-$name")" = "0 false" ]
+    docker rm "commit-pods-$name" >/dev/null
+  done
+}
+
 start_surroundings
 migrate
+rights commit
 start api-1 serve; start api-2 serve; start worker-1 worker; start worker-2 worker
 ready api-1 api-2 worker-1 worker-2
 
-say "every call"
-tools every_call.py
+say "1. every call"
+failed=0
+tools every_call.py || failed=1    # what follows runs also when a call is wrong
 
 say "timed work: webhooks that were delivered 40 days ago are deleted, newer ones stay"
 delivered() { sql -d commit -c "SELECT count(*) FROM commit.outbox_events WHERE status = 'delivered'"; }
@@ -31,4 +56,54 @@ one_less
 echo "   $total before, $(delivered) after"
 
 say "logs: only JSON lines, no errors, no sign-ins"
-check_logs api-1 api-2 worker-1 worker-2
+check_logs api-1 api-2 worker-1 worker-2 || failed=1
+
+say "2. everything stops, and one copy starts again with nothing kept"
+export COPIES=1
+tools every_call.py remember_answers
+stop_everything
+start api-1 serve; start worker-1 worker
+ready api-1 worker-1
+tools every_call.py same_answers
+
+say "3. a database of today's version, 0038, that belongs to another user, with everything from above in it"
+stop_everything
+sql -v secret="$TEST_SECRET" <<'SQL'
+CREATE ROLE owner_today LOGIN PASSWORD :'secret';
+CREATE DATABASE today OWNER owner_today;
+CREATE DATABASE commit_copy OWNER commit;
+SQL
+{
+  docker exec commit-pods-db pg_dump -U postgres --schema-only --no-owner --no-acl -t public._sqlx_migrations commit
+  echo 'SET search_path = public, pg_catalog;'
+  for file in "$repo"/migrations/00[0-2]?_*.sql "$repo"/migrations/003[0-8]_*.sql; do
+    echo 'BEGIN;'; cat "$file"; echo; echo 'COMMIT;'
+  done
+} | sql -d today -U owner_today >/dev/null
+{
+  echo "SELECT format('TRUNCATE %s', string_agg(format('%I.%I', schemaname, tablename), ', ')) FROM pg_tables WHERE schemaname IN ('commit', 'commit_private') \\gexec"
+  docker exec commit-pods-db pg_dump -U postgres --data-only --disable-triggers commit
+  echo 'DELETE FROM public._sqlx_migrations WHERE version > 38;'
+} | sql -d today >/dev/null
+before=$(contents today)
+[ "$(contents commit)" = "$before" ]
+echo "   $(wc -l <<<"$before") tables, $(awk -F'|' '{ rows += $2 } END { print rows }' <<<"$before") rows"
+
+say "   copied without owners and rights into an empty database, then migrate twice"
+docker exec commit-pods-db sh -c 'pg_dump -U postgres --no-owner --no-acl today | psql -X -q -v ON_ERROR_STOP=1 -U commit commit_copy' >/dev/null
+export TEST_DATABASE=commit_copy
+for turn in first second; do
+  migrate
+  rights commit_copy
+  [ "$(contents commit_copy)" = "$before" ]
+  [ "$(sql -d commit_copy -c 'SELECT max(version) FROM public._sqlx_migrations WHERE success')" = "$(ls "$repo"/migrations/0*.sql | wc -l | tr -d ' ')" ]
+  echo "   the $turn time: nothing lost or changed, the rights are set"
+done
+
+say "   one copy runs on it, and sends nothing a second time"
+start api-1 serve; start worker-1 worker
+ready api-1 worker-1
+tools every_call.py same_answers
+tools every_call.py deliveries
+check_logs api-1 worker-1
+[ "$failed" = 0 ]

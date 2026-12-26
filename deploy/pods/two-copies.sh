@@ -7,7 +7,6 @@
 
 check() { tools two_copies.py "$1"; }
 stopped_well() { [ "$(docker inspect -f '{{.State.ExitCode}} {{.State.OOMKilled}}' "commit-pods-$1")" = "0 false" ]; }
-rights() { sql -d "$1" -v api_role=commit_api -v worker_role=commit_worker <"$repo/tests/postgres_runtime_grants.sql" >/dev/null; }
 
 start_surroundings
 
@@ -71,13 +70,3 @@ docker rm -f commit-pods-api-1 commit-pods-api-2 commit-pods-worker-1 commit-pod
 start api-1 serve; start api-2 serve; start worker-1 worker; start worker-2 worker
 ready api-1 api-2 worker-1 worker-2
 check kept
-
-say "a database copied without owners and rights: migrate gives both users what they need"
-sql -c 'CREATE DATABASE commit_copy OWNER commit'
-docker exec commit-pods-db sh -c 'pg_dump --no-owner --no-acl -U postgres commit | psql -X -q -v ON_ERROR_STOP=1 -U commit commit_copy' >/dev/null
-export TEST_DATABASE=commit_copy
-migrate
-rights commit_copy
-docker rm -f commit-pods-api-1 >/dev/null
-start api-1 serve; ready api-1
-check restored

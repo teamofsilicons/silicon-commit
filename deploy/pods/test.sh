@@ -1,11 +1,11 @@
 #!/bin/bash
-# Tests a finished image: two copies together, then every API call. Ends with 0 only if everything passed.
+# Tests a finished image: every API call, a restart and a copied database, then two copies together. Ends with 0 only if everything passed.
 #
 #   deploy/pods/test.sh IMAGE
 set -uo pipefail
 cd "$(dirname "$0")" || exit 1
 failed=0
-for part in two-copies every-call; do
+for part in every-call two-copies; do
   echo; echo "=== $part"
   "./$part.sh" "${1:-}" || failed=1
 done

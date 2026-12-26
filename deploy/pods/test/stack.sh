@@ -3,7 +3,7 @@
 #
 # Every name starts with commit-pods-, no port is opened on this computer, and everything is removed at the end, also after
 # a failure. The first argument of the script names the image.
-set -euo pipefail
+set -Eeuo pipefail
 
 IMAGE=${1:-}
 if [ -z "$IMAGE" ] || ! docker image inspect "$IMAGE" >/dev/null 2>&1; then
@@ -36,8 +36,11 @@ finish() {
 }
 
 say() { echo; echo "== $*"; }
-tools() { docker exec -e TEST_DATABASE="${TEST_DATABASE:-commit}" commit-pods-tools python3 -u "/test/$1" "${@:2}"; }
+tools() { docker exec -e TEST_DATABASE="${TEST_DATABASE:-commit}" -e COPIES="${COPIES:-2}" commit-pods-tools python3 -u "/test/$1" "${@:2}"; }
 sql() { docker exec -i commit-pods-db psql -X -q -A -t -v ON_ERROR_STOP=1 -U postgres "$@"; }
+
+# What the two database users may do and may not do. Fails at the first difference.
+rights() { sql -d "$1" -v api_role=commit_api -v worker_role=commit_worker <"$repo/tests/postgres_runtime_grants.sql" >/dev/null; }
 
 wait_for() { # wait_for DESCRIPTION COMMAND...
   local try what=$1; shift
@@ -47,6 +50,7 @@ wait_for() { # wait_for DESCRIPTION COMMAND...
 
 start_surroundings() {
   trap finish EXIT
+  trap 'echo "failed at line $LINENO of ${BASH_SOURCE[0]##*/}: $BASH_COMMAND" >&2' ERR
   trap 'exit 130' INT TERM
   remove_everything
   docker network create commit-pods-net >/dev/null

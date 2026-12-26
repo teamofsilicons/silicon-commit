@@ -6,6 +6,7 @@ here, or one missing in openapi.yaml, makes the test fail.
 """
 import collections
 import json
+import os
 import pathlib
 import re
 import sys
@@ -21,6 +22,8 @@ MARK = "private-" + uuid.uuid4().hex[:10]  # part of everything Fay writes; nobo
 PUBLIC = "public"                          # no sign-in needed
 SAME = "same"                              # the answer is the same for everybody who is signed in
 OLD_NAMES = {}                             # canonical call: the older name of the same call
+COPIES = int(os.environ.get("COPIES", "2"))
+ANSWERS = pathlib.Path("/tmp/answers.json")
 problems, covered, checks = [], set(), collections.Counter()
 turn = 0
 
@@ -28,7 +31,7 @@ turn = 0
 def ask(method, path, who, body=None, **headers):
     global turn
     turn += 1
-    return call(turn % 2 + 1, method, path, who, body, **headers)
+    return call(turn % COPIES + 1, method, path, who, body, **headers)
 
 
 def check(what, reply, allowed, secret=True):
@@ -137,7 +140,7 @@ def boards():
 
 def todos(board, old):
     text, key = {"status": 422}, "todo_id"
-    title = {"title": "Todo " + MARK, "assigned_to": GUS["id"], "board_id": board}
+    title = {"title": "Todo \u00fc \U0001f642 'quoted' \\ " + MARK, "assigned_to": GUS["id"], "board_id": board}
     todo = case("POST /todos", body=title, status=201, old=old, wrong={"body": title | {"title": ""}, **text},
                 stranger={"body": {"title": "x", "assigned_to": ROBO["id"]}, "status": (403, 422)})
     check("POST /todos without a key", ask("POST", "/todos", FAY, title, idempotency_key=None), 400)
@@ -282,6 +285,49 @@ def deliveries():
             problems.append(f"some of kind {kind} were sent twice")
 
 
+def answers():
+    """Everything that Fay, Gus and Robo can read."""
+    seen = {}
+
+    def read(who, path):
+        reply = ask("GET", path, who)
+        if who is FAY:
+            check(f"GET {path}", reply, 200, secret=False)
+        # An error names its request, which is never the same.
+        seen[f"{who['id']} {path}"] = reply.body if reply.status == 200 else reply.status
+        return reply.body["items"] if reply.status == 200 and "items" in reply.body else []
+
+    for who in (FAY, GUS, ROBO):
+        for path in ("/me", "/email-settings", "/contacts/connection", "/people"):
+            read(who, path)
+        for board in read(who, "/boards"):
+            read(who, f"/boards/{board['id']}")
+            read(who, f"/work?board_id={board['id']}")
+        for todo in read(who, "/todos?limit=100"):
+            read(who, f"/todos/{todo['id']}")
+            read(who, f"/todos/{todo['id']}/notes")
+        for project in read(who, "/projects?limit=100"):
+            for part in ("", "/diary", "/tasks", "/entries", "/versions"):
+                read(who, f"/projects/{project['id']}{part}")
+    read(ROBO, "/notification-settings")
+    read(FAY, f"/silicons/{ROBO['id']}/allowed-accounts")
+    return seen
+
+
+def remember_answers():
+    ANSWERS.write_text(json.dumps(answers()))
+
+
+def same_answers():
+    before, now = json.loads(ANSWERS.read_text()), answers()
+    print(f"   {len(now)} answers")
+    if len(now) < 20:
+        problems.append("there is hardly anything to compare")
+    for path in sorted(before.keys() | now.keys()):
+        if before.get(path) != now.get(path):
+            problems.append(f"another answer than before: {path}: {str(before.get(path))[:300]} -> {str(now.get(path))[:300]}")
+
+
 def complete(document):
     known = {f"{method.upper()} {path}" for path, methods in document["paths"].items() for method in methods
              if method in ("get", "put", "post", "patch", "delete")}
@@ -302,7 +348,17 @@ def complete(document):
     return len(known)
 
 
+def finish(what):
+    print(f"   {what}, {checks['checks']} checks, {len(problems)} problems")
+    for problem in problems:
+        print("   - " + problem)
+    sys.exit(bool(problems))
+
+
 if __name__ == "__main__":
+    if len(sys.argv) > 1:
+        globals()[sys.argv[1]]()
+        finish(sys.argv[1])
     document = yaml.safe_load(send("commit-pods-api-1", "GET", "/openapi.yaml", {}).raw)
     names = [f"{method.upper()} {path}" for path, methods in document["paths"].items() for method in methods]
     verbs = {"list": "", "create": "", "read": "", "update": "", "delete": ""}
@@ -331,7 +387,4 @@ if __name__ == "__main__":
             step()
         except Exception as error:
             problems.append(f"{title} ended early: {error!r}")
-    print(f"   {complete(document)} calls, {checks['checks']} checks, {len(problems)} problems")
-    for problem in problems:
-        print("   - " + problem)
-    sys.exit(bool(problems))
+    finish(f"{complete(document)} calls")

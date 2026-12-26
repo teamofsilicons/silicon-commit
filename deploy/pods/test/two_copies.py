@@ -235,11 +235,5 @@ def kept():
     still_ended()
 
 
-def restored():
-    """Copy 1 runs on a database that was copied without its owners and rights."""
-    assert expect(call(1, "GET", f"/todos/{note()['todo']}", ADA), 200)["title"] == "Changed at copy 2"
-    expect(call(1, "POST", "/todos", ADA, {"title": "Written into the copied database", "assigned_to": BEA["id"]}), 201)
-
-
 if __name__ == "__main__":
     globals()[sys.argv[1]]()
