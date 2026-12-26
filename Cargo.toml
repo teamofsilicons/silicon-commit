@@ -26,6 +26,11 @@ path = "src/bin/commit_worker.rs"
 name = "commit-migrate"
 path = "src/bin/commit_migrate.rs"
 
+# The three above in one program, for the pod image (Dockerfile).
+[[bin]]
+name = "commit-server"
+path = "src/bin/commit_server.rs"
+
 [dependencies]
 anyhow = "1.0.100"
 async-trait = "0.1.89"

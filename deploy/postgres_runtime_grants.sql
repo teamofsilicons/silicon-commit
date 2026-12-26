@@ -13,6 +13,11 @@
 --
 -- The named roles must already exist. This application-owned script never
 -- creates, alters, or assigns membership to cluster roles.
+--
+-- `commit-server migrate` runs this same file itself, as the owner of the
+-- database (src/infrastructure/postgres/runtime_rights.rs): the first SELECT up
+-- to \gset and everything from BEGIN to COMMIT. Keep it to these two parts, with
+-- plain SQL and the four variables in them.
 
 \if :{?database_name}
 \else

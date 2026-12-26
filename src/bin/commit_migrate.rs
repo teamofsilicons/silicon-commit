@@ -40,12 +40,7 @@ async fn main() -> anyhow::Result<()> {
     let settings = MigrationSettings::from_env()?;
     logging::init(&settings.log_filter)?;
     match arguments.first().map(String::as_str) {
-        None => {
-            let pool = postgres::connect_migrator(&settings.database, "commit-migrate").await?;
-            postgres::migrate(&pool, &settings.schema_owner).await?;
-            pool.close().await;
-            Ok(())
-        }
+        None => postgres::migrate_once(&settings).await,
         Some("link-identities") => link_identities(&settings, &arguments[1..]).await,
         Some("-h" | "--help" | "help") => {
             println!("{USAGE}");
