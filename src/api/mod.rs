@@ -432,7 +432,7 @@ pub fn router(state: AppState, settings: &ServerSettings) -> Result<Router, ApiB
         .route("/work", get(boards::work))
         .route("/project-links", put(boards::links))
         .route("/people", get(people::suggest))
-        .route("/people/resolve", get(people::resolve))
+        .route("/people/resolve", get(people::resolve).post(people::resolve_many))
         .route("/contacts", get(people::list).post(people::save))
         .route("/contacts/connection", get(people::connection).put(people::connect))
         .route("/contacts/photos/{id}", get(people::photo))

@@ -97,6 +97,10 @@ def account_and_people():
     if person.get("uuid") != GUS["uuid"]:
         problems.append(f"GET /people/resolve found somebody else: {person}")
     check("GET /people/resolve of nobody", ask("GET", "/people/resolve?id=c:nobody", FAY), 404)
+    several = case("POST /people/resolve", body={"ids": [GUS["id"], ROBO["uuid"], "c:nobody"]}, stranger=200,
+                   wrong={"body": {"ids": []}, **text})
+    if several.get("not_found") != ["c:nobody"] or several["people"].get(GUS["id"]) != person or len(several["people"]) != 2:
+        problems.append(f"POST /people/resolve does not show what the single call shows: {several}")
     prefs = {"email": "fay@example.test", "enabled": True, "project_completed": True, "project_updates": True,
              "task_completed": True, "task_assigned": True}
     case("PUT /email-settings", body=prefs, wrong={"body": prefs | {"email": "a b"}, **text}, stranger=200)

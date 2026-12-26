@@ -2774,6 +2774,55 @@ async fn boards_connect_teams_contacts_and_cross_project_work() -> anyhow::Resul
         saved["display_name"] == "Marigold"
             && saved["pfp_url"] == format!("/api/v1/contacts/photos/{contact_photo}")
     );
+    // Several at once: the same answer for each, one check and one proof for all of them.
+    let asked = async || {
+        let requests = accounts.server.received_requests().await;
+        let count = |path: &str| {
+            requests
+                .iter()
+                .flatten()
+                .filter(|request| request.url.path() == path)
+                .count()
+        };
+        (
+            count("/v1/oauth/introspect"),
+            count("/v1/proofs/user-verification"),
+        )
+    };
+    let before = asked().await;
+    let several = workflow_request(
+        &app,
+        Method::POST,
+        "people/resolve",
+        &admin,
+        Some(json!({"ids":[peer.id, format!(" {} ", peer.uuid), "c:nobody-has-this-id", "no id"]})),
+    )
+    .await?;
+    ensure!(
+        several
+            == json!({
+                "people": {&peer.id: saved, &peer.uuid: saved},
+                "not_found": ["c:nobody-has-this-id", "no id"],
+            }),
+        "{several}"
+    );
+    ensure!(asked().await == (before.0 + 1, before.1 + 1));
+    for ids in [json!([]), json!([peer.id, " "]), json!(vec!["c:ada"; 101])] {
+        let refused = call(
+            &app,
+            Method::POST,
+            "/api/v1/people/resolve",
+            Some(&bearer(&admin)),
+            Some(json!({ "ids": ids })),
+            &[],
+        )
+        .await?;
+        ensure!(
+            refused.status == StatusCode::UNPROCESSABLE_ENTITY,
+            "{}",
+            refused.body
+        );
+    }
     workflow_request(
         &app,
         Method::POST,

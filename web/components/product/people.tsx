@@ -2,6 +2,7 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { api } from "@/lib/client/api";
+import { together } from "@/lib/client/together";
 import {
   AccountChip,
   type ChipAccount,
@@ -58,11 +59,16 @@ function useDelayed(value: string) {
   }, [value]);
   return delayed.trim();
 }
-function usePerson(id: string) {
+const onePerson = (id: string, signal?: AbortSignal) =>
+  api.get<Person>("/v1/people/resolve", { query: { id }, signal });
+// All names of a page in one call.
+const personOfPage = together<Person>((ids) =>
+  api.post("/v1/people/resolve", { ids }),
+);
+function usePerson(id: string, ask: typeof onePerson = personOfPage) {
   return useQuery({
     queryKey: ["person", id.toLowerCase()],
-    queryFn: ({ signal }) =>
-      api.get<Person>("/v1/people/resolve", { query: { id }, signal }),
+    queryFn: ({ signal }) => ask(id, signal),
     enabled: /^(c:|si:|[0-9a-f]{8}-)/i.test(id) && id.length > 3,
     staleTime: 60000,
     retry: false,
@@ -113,7 +119,7 @@ export function PersonField({
     [active, setActive] = useState(-1);
   const id = useId(),
     query = useDelayed(value),
-    exact = usePerson(query);
+    exact = usePerson(query, onePerson);
   const draft = useRef(value);
   const [lookupError, setLookupError] = useState<unknown>(null);
   async function confirm() {
@@ -125,9 +131,7 @@ export function PersonField({
     }
     if (/^(c:|si:|[0-9a-f]{8}-)/i.test(entered)) {
       try {
-        const person = await api.get<Person>("/v1/people/resolve", {
-          query: { id: entered },
-        });
+        const person = await onePerson(entered);
         if (
           draft.current.trim() === entered &&
           (!kind || person.kind === kind) &&
@@ -371,7 +375,7 @@ export function Contacts() {
     items: Contact[];
     total: number;
   }>("/v1/contacts?limit=50&offset=" + offset);
-  const action = useAction();
+  const action = useAction({ changesPeople: true });
   return (
     <Page width="reading">
       <PageHeader

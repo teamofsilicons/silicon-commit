@@ -16,6 +16,8 @@ The backend moves to `https://backend.commit.teamofsilicons.com`; `commit.teamof
 - Move from `silicon-accounts-client` 0.9.1 to 0.10.0, for now from its repository. Code that uses both crates directly
   must move to the same version of it. Commit's crates cannot be published before that version is on crates.io.
 
+`POST /v1/people/resolve` reads up to 100 people by ID or UUID in one call. The website uses it for the names on a page.
+
 The backend is ready to run as pods, with more than one copy (`deploy/pods/`). For whoever runs it:
 
 - New program `commit-server` with `serve`, `worker` and `migrate`. The three separate programs stay.
