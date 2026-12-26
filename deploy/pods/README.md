@@ -12,7 +12,7 @@ live yet; today's server is described in [`../shared-host/`](../shared-host/READ
 | [`../pod.yaml`](../pod.yaml) | What the infrastructure has to give Commit: commands, settings, secrets, database users, size |
 | [`../../Dockerfile`](../../Dockerfile) | The image. It holds one program, `/server`, and nothing else |
 | `two-copies.sh` | Proves that two copies work together |
-| `every-call.sh` | Makes every API call at least once, starts again with nothing kept, and runs on a copied database |
+| `every-call.sh` | Makes every API call at least once, stops and crashes in the middle of work, and runs on a copied database |
 | `measure.sh` | Memory, processor time and database statements of one copy with nothing to do, and what two typical things of a page cost |
 | `test.sh` | Runs the first two of these after each other. GitHub calls only this |
 | `test/` | Only for these tests: a stand-in for our other services and Postmark, and the checks. Never part of the image |
@@ -51,10 +51,13 @@ deploy/pods/test.sh commit-pods-image
 normal case, without a sign-in, with somebody else's sign-in and with wrong input. A call without a case, or one that
 the router has and `openapi.yaml` does not, makes it fail. Its cases are in `test/every_call.py`. Then:
 
-- Everything stops, and one copy starts again with nothing kept. It must give the same answers as before.
+- Everything stops in the middle of work, and one copy starts again with nothing kept. It must give the same answers as
+  before. A request that was running is answered, and every waiting webhook and email is sent once.
 - It builds a database of today's version (0038, from the migration files) with another owner, fills it with everything
   from above, and copies it into an empty one without owners and rights. `migrate` runs on the copy twice. Afterwards
   every row must be the same, both database users must have exactly their rights, and one copy must run on it.
+- That copy crashes in the middle of work, and starts again with nothing kept. Nothing is lost. What was being sent at
+  that moment is sent a second time, with the same key.
 
 Each script takes the image as its first argument and also runs alone. All containers start with `commit-pods-`, no port
 is opened, and everything is removed at the end, except the image.

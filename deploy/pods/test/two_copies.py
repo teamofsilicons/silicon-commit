@@ -1,6 +1,9 @@
-"""The checks of ../two-copies.sh, one step per call: `two_copies.py STEP`. The script starts and stops the copies between them."""
+"""The checks of ../two-copies.sh, one step per call: `two_copies.py STEP`. The script starts and stops the copies between them.
+../every-call.sh uses those about work that is interrupted, with one copy too.
+"""
 import collections
 import json
+import os
 import pathlib
 import sys
 import threading
@@ -13,6 +16,7 @@ from stand_in import ADA, BEA, CLEO, DORA, ELI, SCOUT
 
 NOTES = pathlib.Path("/tmp/notes.json")  # what one step keeps for a later one
 DELIVERIES = 24
+COPIES = int(os.environ.get("COPIES", "2"))
 
 
 def note(**values):
@@ -84,10 +88,10 @@ def prepare_deliveries():
 
 
 def make_deliveries(count):
-    """One webhook and one email each, from both copies."""
+    """One webhook and one email each, from every copy."""
     watched = note()["watched"]
     for number in range(count):
-        copy = number % 2 + 1
+        copy = number % COPIES + 1
         expect(call(copy, "PATCH", f"/todos/{watched}", ADA, {"status": ("in_progress", "blocked")[number % 2]}), 200)
         expect(call(copy, "POST", "/todos", ADA, {"title": f"For Bea {uuid.uuid4().hex[:6]}", "assigned_to": BEA["id"]}), 201)
 
@@ -165,6 +169,15 @@ def slow_deliveries():
     at_stand_in("/test/delay", {"email": 1.5, "webhook": 1.5})
     make_deliveries(12)
     until("a webhook and an email under way", lambda: all(len(calls(kind)) > before[kind] for kind in ("webhook", "email")))
+
+
+def request_under_way():
+    """Dora's requests take seven seconds. The script stops the API while this one runs, and it is answered all the same."""
+    note(late=expect(call(1, "POST", "/todos", DORA, {"title": "Asked before the stop", "assigned_to": DORA["id"]}), 201)["id"])
+
+
+def request_kept():
+    expect(call(1, "GET", f"/todos/{note()['late']}", DORA), 200)
 
 
 def after_stop():

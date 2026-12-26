@@ -2,8 +2,9 @@
 # What Commit needs before it goes live, with the pod image:
 #   1. every API call at least once: the normal case, without a sign-in, with somebody else's sign-in and with wrong
 #      input. Also messages from Silicon Accounts and the worker's timed work
-#   2. everything stops, and one copy starts again with nothing kept: nothing is lost
+#   2. everything stops in the middle of work, and one copy starts again with nothing kept: nothing is lost or sent twice
 #   3. a filled database of today's version, copied into a new one: `migrate` twice, then one copy runs on it
+#   4. a crash in the middle of work: nothing is lost
 # Needs only Docker. See README.md.
 #
 #   deploy/pods/every-call.sh IMAGE
@@ -19,16 +20,26 @@ SELECT format('%s.%s', schemaname, tablename), (xpath('//rows/text()', counted))
  WHERE schemaname IN ('commit', 'commit_private', 'public') AND tablename <> '_sqlx_migrations' ORDER BY 1;
 SQL
 }
-stop_everything() { # stops every copy the normal way; each has to end by itself and without an error
-  local name
-  for name in api-1 api-2 worker-1 worker-2; do
-    docker inspect "commit-pods-$name" >/dev/null 2>&1 || continue
-    docker stop "commit-pods-$name" >/dev/null
-    [ "$(docker inspect -f '{{.State.ExitCode}} {{.State.OOMKilled}}' "commit-pods-$name")" = "0 false" ]
-    docker rm "commit-pods-$name" >/dev/null
+stop_everything() { # stops every copy at the same moment, the normal way; each has to end by itself and without an error
+  local name running
+  running=$(docker ps --format '{{.Names}}' | grep -E '^commit-pods-(api|worker)-')
+  docker stop $running >/dev/null
+  for name in $running; do
+    [ "$(docker inspect -f '{{.State.ExitCode}} {{.State.OOMKilled}}' "$name")" = "0 false" ]
+    docker rm "$name" >/dev/null
   done
 }
+waiting() { # how many webhooks and emails are not sent yet
+  sql -d "$TEST_DATABASE" -c "SELECT (SELECT count(*) FROM commit.outbox_events WHERE delivered_at IS NULL AND dead_lettered_at IS NULL)
+    + (SELECT count(*) FROM commit.email_jobs WHERE status = 'pending')"
+}
+interrupted() { # the copies ended in the middle of work: more is waiting than before it began
+  local now; now=$(waiting)
+  echo "   $((now - quiet)) webhooks and emails were still waiting"
+  [ "$now" -gt "$quiet" ]
+}
 
+export TEST_DATABASE=commit
 start_surroundings
 migrate
 rights commit
@@ -58,12 +69,22 @@ echo "   $total before, $(delivered) after"
 say "logs: only JSON lines, no errors, no sign-ins"
 check_logs api-1 api-2 worker-1 worker-2 || failed=1
 
-say "2. everything stops, and one copy starts again with nothing kept"
-export COPIES=1
+say "2. everything stops in the middle of work, and one copy starts again with nothing kept"
+tools two_copies.py prepare_deliveries
+sleep 3    # until what the preparation caused is sent
 tools every_call.py remember_answers
+quiet=$(waiting)
+tools two_copies.py request_under_way &
+request=$!
+tools two_copies.py slow_deliveries
 stop_everything
+interrupted
+wait "$request"
+export COPIES=1
 start api-1 serve; start worker-1 worker
 ready api-1 worker-1
+tools two_copies.py after_stop
+tools two_copies.py request_kept
 tools every_call.py same_answers
 
 say "3. a database of today's version, 0038, that belongs to another user, with everything from above in it"
@@ -105,5 +126,18 @@ start api-1 serve; start worker-1 worker
 ready api-1 worker-1
 tools every_call.py same_answers
 tools every_call.py deliveries
+check_logs api-1 worker-1
+
+say "4. the copy crashes in the middle of work, and starts again with nothing kept"
+tools every_call.py remember_answers
+quiet=$(waiting)
+tools two_copies.py slow_deliveries
+docker kill commit-pods-api-1 commit-pods-worker-1 >/dev/null
+docker rm commit-pods-api-1 commit-pods-worker-1 >/dev/null
+interrupted
+start api-1 serve; start worker-1 worker
+ready api-1 worker-1
+tools two_copies.py after_kill
+tools every_call.py same_answers
 check_logs api-1 worker-1
 [ "$failed" = 0 ]
