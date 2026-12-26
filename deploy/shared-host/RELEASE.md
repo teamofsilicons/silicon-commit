@@ -13,7 +13,8 @@ Words in CAPITALS are for you to fill in.
 
 ## 1. Choose the commit
 
-- `OLD` is the commit that runs now: `commit` in `https://api.commit.teamofsilicons.com/api/v1/version`. Write it down.
+- `OLD` is the commit that runs now: `commit` in `https://backend.commit.teamofsilicons.com/api/v1/version`. Write it down.
+  Only for the release that changes the addresses it is still on `api.commit.teamofsilicons.com`.
 - `NEW` is a commit on `main` for which every job of the `ci` workflow passed. Cancelled is not passed: a new merge
   stops the run of the one before. The workflow in step 2 runs no tests.
 
@@ -92,9 +93,9 @@ Webhooks and emails that are waiting stay in the database and go out afterwards.
 ## 6. Check
 
 ```sh
-curl -fsS https://api.commit.teamofsilicons.com/healthz           # {"status":"ok"}
-curl -fsS https://api.commit.teamofsilicons.com/readyz            # {"status":"ready"}: the database answers
-curl -fsS https://api.commit.teamofsilicons.com/api/v1/version    # "commit" is NEW
+curl -fsS https://backend.commit.teamofsilicons.com/healthz           # {"status":"ok"}
+curl -fsS https://backend.commit.teamofsilicons.com/readyz            # {"status":"ready"}: the database answers
+curl -fsS https://backend.commit.teamofsilicons.com/api/v1/version    # "commit" is NEW
 journalctl -u commit-worker --since "10 minutes ago"              # on the machine
 ```
 

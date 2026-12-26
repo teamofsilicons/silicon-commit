@@ -24,7 +24,8 @@ fn discovery_commands_answer_signed_out_in_an_empty_home() {
         json!({
             "app_id": "commit",
             "accounts_url": "https://accounts.teamofsilicons.com",
-            "api_url": "https://api.commit.teamofsilicons.com",
+            "accounts_backend_url": "https://backend.accounts.teamofsilicons.com",
+            "api_url": "https://backend.commit.teamofsilicons.com",
             "version": env!("CARGO_PKG_VERSION"),
             "command": "commit",
             "profile": "default",
@@ -77,8 +78,8 @@ fn discovery_never_fails_on_odd_configuration_or_damaged_state() {
     fs::write(home.state().join("session.json"), "not json at all").unwrap();
     let accounts = json_output(
         home.command()
-            .env("COMMIT_API_URL", "invalid-url")
-            .env("ACCOUNTS_URL", "http://localhost:9590/")
+            .env("SILICON_COMMIT_BACKEND_URL", "invalid-url")
+            .env("SILICON_ACCOUNTS_BACKEND_URL", "http://localhost:9590/")
             .env("COMMIT_PROFILE", "default")
             .args(["accounts", "--json"])
             .output()
@@ -111,7 +112,7 @@ fn discovery_never_fails_on_odd_configuration_or_damaged_state() {
     let token = support::jwt("zQo", "c:ada", "carbon", support::now() + 900);
     let unverified = json_output(
         home.command()
-            .env("COMMIT_API_URL", "invalid-url")
+            .env("SILICON_COMMIT_BACKEND_URL", "invalid-url")
             .args(["--token", &token, "login", "status", "--json"])
             .output()
             .unwrap(),
@@ -152,6 +153,8 @@ fn the_help_tree_documents_every_command_without_retired_concepts() {
         &["report", "--help"],
         &["config", "--help"],
         &["config", "home", "--help"],
+        &["config", "backend-url", "--help"],
+        &["config", "accounts-backend-url", "--help"],
         &["docs", "--help"],
         &["health", "--help"],
     ];

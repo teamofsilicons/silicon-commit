@@ -61,18 +61,18 @@ Tests that need PostgreSQL are skipped, and still count as passed, unless `COMMI
 | Setting | What it does |
 | --- | --- |
 | `COMMIT_ENVIRONMENT` | `development`, `test` or `production`. Required. Production insists on HTTPS and verified database TLS. |
-| `COMMIT_BIND_ADDR`, `COMMIT_PUBLIC_BASE_URL` | Where the API listens, and its public address, ending in `/api/v1/`. |
+| `COMMIT_BIND_ADDR`, `SILICON_COMMIT_BACKEND_URL` | Where the API listens, and its public address, without a path. |
 | `COMMIT_DATABASE_URL` | The database, for the API and the worker. |
 | `COMMIT_MIGRATOR_DATABASE_URL`, `COMMIT_SCHEMA_OWNER` | The database as the schema owner, only for `commit-migrate`. |
-| `ACCOUNTS_URL`, `ACCOUNTS_API_URL` | Silicon Accounts, and optionally another address for server calls. |
-| `COMMIT_CONTACTS_URL`, `COMMIT_ORGANIZATIONS_URL` | Silicon Contacts and Silicon Organizations. |
+| `SILICON_ACCOUNTS_BACKEND_URL` | The Silicon Accounts backend. When it is not ours, the issuer and sign-in page are read from it at start. |
+| `SILICON_ACCOUNTS_URL` | The Silicon Accounts pages, only when they are not where its backend says. |
+| `SILICON_CONTACTS_BACKEND_URL`, `SILICON_ORGANIZATIONS_BACKEND_URL` | Silicon Contacts and Silicon Organizations. |
 | `COMMIT_APP_ID`, `COMMIT_APP_SECRET` | Commit's own sign-in at Silicon Accounts (secret). |
 | `COMMIT_ACCOUNTS_WEBHOOK_SECRET` | Checks events from Silicon Accounts (secret). Without it `/webhook/` answers 503. |
 | `COMMIT_PROOF_ISSUERS` | Which apps may act for an account, per action. Empty refuses all of them. |
 | `COMMIT_POSTMARK_SERVER_TOKEN` | Lets the worker send email (secret). |
 
-Default addresses are in `config.rs` (Accounts) and `infrastructure/clients/collaboration.rs` (Contacts and
-Organizations).
+Every default address is in [`client/src/endpoints.rs`](../client/src/endpoints.rs), which the CLI and the client share.
 
 ## Where data is kept
 

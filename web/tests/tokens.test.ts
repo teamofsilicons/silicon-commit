@@ -11,7 +11,7 @@ import { json, mockFetch, tokenBody, applyTestEnv } from "./env";
 
 const BASIC = `Basic ${Buffer.from("webkit:sa_app_webkit_testtesttesttesttesttest").toString("base64")}`;
 const ACCOUNT = { uuid: "nln", kind: "carbon" as const, id: "c:ada", display_name: "Ada", pfp_url: null, custodian: null };
-const session = (overrides: Partial<StoredSession> = {}): StoredSession => ({ v: 1, at: "eyJ.old.sig", rt: "sar_old", ae: Date.now() + 10_000, re: Date.now() + 86_400_000, scope: "profile", acct: ACCOUNT, ...overrides });
+const session = (overrides: Partial<StoredSession> = {}): StoredSession => ({ v: 1, ab: "http://127.0.0.1:9589", at: "eyJ.old.sig", rt: "sar_old", ae: Date.now() + 10_000, re: Date.now() + 86_400_000, scope: "profile", acct: ACCOUNT, ...overrides });
 const delay = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
 const form = (init: RequestInit) => Object.fromEntries(new URLSearchParams(String(init.body)));
 

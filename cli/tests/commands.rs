@@ -39,7 +39,7 @@ async fn commands_need_a_sign_in_but_health_checks_do_not() {
     for command in ["health", "ready", "version"] {
         json_output(
             home.command()
-                .env("COMMIT_API_URL", api.uri())
+                .env("SILICON_COMMIT_BACKEND_URL", api.uri())
                 .arg(command)
                 .output()
                 .unwrap(),
@@ -47,7 +47,7 @@ async fn commands_need_a_sign_in_but_health_checks_do_not() {
     }
     let output = home
         .command()
-        .env("COMMIT_API_URL", api.uri())
+        .env("SILICON_COMMIT_BACKEND_URL", api.uri())
         .args(["todos", "list"])
         .output()
         .unwrap();
@@ -328,7 +328,7 @@ fn a_report_draft_needs_no_api_or_session() {
     fs::write(home.session_path(None), "invalid session").unwrap();
     let output = home
         .command()
-        .env("COMMIT_API_URL", "invalid-url")
+        .env("SILICON_COMMIT_BACKEND_URL", "invalid-url")
         .args(["report", "Offline report recovery", "--save-only"])
         .output()
         .unwrap();

@@ -75,7 +75,7 @@ cargo run --bin commit-migrate
 cargo run --bin commit-api
 ```
 
-Point `ACCOUNTS_URL` at Silicon Accounts (a local stack may use
+Point `SILICON_ACCOUNTS_BACKEND_URL` at Silicon Accounts (a local stack may use
 `http://localhost:…`) and set `COMMIT_APP_SECRET`; see
 [Silicon Accounts integration](docs/ACCOUNTS.md).
 
@@ -126,10 +126,10 @@ Commit authenticates with Silicon Accounts and Postmark delivers email. Commit r
 ## Configuration
 
 `.env.example` lists the primary settings. `COMMIT_ENVIRONMENT` is required by
-all three binaries. The API accepts `COMMIT_PUBLIC_BASE_URL` only at the exact
-`/api/v1/` mount, without a prefix, query, or fragment, so generated `Location`
-headers cannot drift from the published routes. Production additionally
-enforces:
+all three binaries. The API accepts `SILICON_COMMIT_BACKEND_URL` only as an
+origin, without a path, query, or fragment, and adds `/api/v1/` itself, so
+generated `Location` headers cannot drift from the published routes. Production
+additionally enforces:
 
 - HTTPS for the public base URL and each platform adapter used by the process;
 - exactly one `sslmode=verify-full` or `ssl-mode=verify-full` parameter in each

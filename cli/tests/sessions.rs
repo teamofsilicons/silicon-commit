@@ -333,7 +333,7 @@ async fn old_and_damaged_session_files_ask_for_a_new_sign_in_without_network() {
     for (content, reason) in [
         (legacy.to_string(), "legacy_session"),
         (
-            "{\"version\":2,\"oops\":true}".to_owned(),
+            "{\"version\":3,\"oops\":true}".to_owned(),
             "unreadable_session",
         ),
         ("garbage".to_owned(), "unreadable_session"),
@@ -350,7 +350,7 @@ async fn old_and_damaged_session_files_ask_for_a_new_sign_in_without_network() {
         assert_eq!(status["reason"], reason);
         let listed = home
             .command()
-            .env("COMMIT_API_URL", server.uri())
+            .env("SILICON_COMMIT_BACKEND_URL", server.uri())
             .args(["todos", "list"])
             .output()
             .unwrap();
@@ -462,14 +462,14 @@ async fn a_saved_session_is_never_sent_to_another_server() {
     );
     let listed = home
         .command()
-        .args(["--api-url", &other.uri(), "todos", "list"])
+        .args(["--backend-url", &other.uri(), "todos", "list"])
         .output()
         .unwrap();
     assert_eq!(listed.status.code(), Some(1));
     assert!(stderr(&listed).contains("signed_in_elsewhere"));
     let status = json_output(
         home.command()
-            .env("ACCOUNTS_URL", other.uri())
+            .env("SILICON_ACCOUNTS_BACKEND_URL", other.uri())
             .args(["login", "status", "--json"])
             .output()
             .unwrap(),
@@ -487,7 +487,7 @@ async fn a_saved_session_is_never_sent_to_another_server() {
     json_output(
         home.command()
             .args([
-                "--api-url",
+                "--backend-url",
                 &format!("{}/api/v1/", api.uri()),
                 "projects",
                 "list",
@@ -554,7 +554,7 @@ async fn an_explicit_token_is_used_as_is_and_never_saved() {
         .mount(&api)
         .await;
     let base = |c: &mut std::process::Command| {
-        c.env("COMMIT_API_URL", api.uri())
+        c.env("SILICON_COMMIT_BACKEND_URL", api.uri())
             .env("COMMIT_ACCESS_TOKEN", &token);
     };
     let mut list = home.command();

@@ -1,6 +1,6 @@
 //! Silicon Accounts identity adapter.
 //!
-//! * Bearer access tokens are verified locally (`EdDSA`, `iss` = `ACCOUNTS_URL`,
+//! * Bearer access tokens are verified locally (`EdDSA`, `iss` = the issuer,
 //!   `aud` = Commit's app id, `exp`/`nbf`) against a cached JWKS that is
 //!   refetched (at most every 30 seconds) when a token names an unknown key.
 //! * Revocation: tokens issued before the account's recorded cutoff
@@ -94,7 +94,7 @@ impl AccountsIdentity {
             .clone()
             .ok_or(ClientBuildError::InvalidCredential)?;
         let client = AccountsClient::builder()
-            .base_url(settings.api_url.as_str())
+            .base_url(settings.backend_url.as_str())
             .connect_timeout(connect_timeout)
             .timeout(request_timeout)
             .max_retries(1)
@@ -105,7 +105,10 @@ impl AccountsIdentity {
             client,
             app_id: settings.app_id.clone(),
             app_secret,
-            issuer: settings.issuer.clone(),
+            issuer: settings
+                .issuer
+                .clone()
+                .ok_or(ClientBuildError::UnknownIssuer)?,
             proof_issuers: settings.proof_issuers.clone(),
             pool,
             keys: Mutex::new(KeyCache::default()),

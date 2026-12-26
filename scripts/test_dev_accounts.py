@@ -30,7 +30,7 @@ class Configuration(unittest.TestCase):
         self.assertEqual(cfg["database"], "commit_e2e")
 
     def test_a_deployed_silicon_accounts_is_refused(self):
-        for name in ("ACCOUNTS_URL", "ACCOUNTS_API_URL"):
+        for name in ("SILICON_ACCOUNTS_URL", "SILICON_ACCOUNTS_BACKEND_URL"):
             with self.assertRaisesRegex(dev_accounts.Failure, "never talks to a deployed"):
                 config(**{name: "https://accounts.teamofsilicons.com"})
 

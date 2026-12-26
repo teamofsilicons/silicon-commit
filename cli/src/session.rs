@@ -11,11 +11,12 @@ use serde_json::{Value, json};
 use silicon_commit_client::auth::{APP_ID, AccountsAuth, SignIn, SignInRefusal, SignedInAccount};
 use silicon_commit_client::{Error as ClientError, ExposeSecret as _};
 
+use crate::login::accounts_name;
 use crate::output::{CARBON_LOGIN, CliError, SILICON_LOGIN, now, rfc3339};
 use crate::state;
 
 /// The session file format written by this version.
-pub const VERSION: u32 = 2;
+pub const VERSION: u32 = 3;
 /// Refresh when the access token has less than this many seconds left.
 pub const REFRESH_MARGIN: i64 = 60;
 
@@ -24,7 +25,9 @@ pub const REFRESH_MARGIN: i64 = 60;
 pub struct StoredSession {
     pub version: u32,
     pub app_id: String,
+    /// The Silicon Accounts backend that issued the tokens; they are never sent to another.
     pub accounts_url: String,
+    /// Commit's backend.
     pub api_url: String,
     pub access_token: String,
     #[serde(default)]
@@ -135,7 +138,8 @@ impl StoredSession {
             "verified": verified,
             "profile": state::profile(),
             "api_url": self.api_url,
-            "accounts_url": self.accounts_url,
+            "accounts_url": accounts_name(&self.accounts_url),
+            "accounts_backend_url": self.accounts_url,
         });
         if !self.account.display_name.is_empty() {
             value["display_name"] = json!(self.account.display_name);
@@ -180,7 +184,7 @@ impl std::fmt::Debug for StoredSession {
 pub enum Loaded {
     Missing,
     Session(Box<StoredSession>),
-    /// A file from the previous sign-in system; it cannot be used.
+    /// A file from before the last change of sign-in system or addresses; it cannot be used.
     Legacy,
     /// Not JSON, or not a format this version knows.
     Unreadable,
@@ -207,7 +211,7 @@ pub fn legacy_error() -> CliError {
     CliError::new(
         "legacy_session",
         format!(
-            "The saved session of profile `{}` is from Commit's previous sign-in system, which no longer works.",
+            "The saved session of profile `{}` was made by an earlier version of Commit, whose sign-ins no longer work.",
             state::profile()
         ),
     )
@@ -256,12 +260,14 @@ fn classify(bytes: &[u8]) -> Loaded {
         return serde_json::from_value::<StoredSession>(value)
             .map_or(Loaded::Unreadable, |s| Loaded::Session(Box::new(s)));
     }
-    let legacy = value.is_object()
+    // Version 2 sign-ins were made at addresses Commit and Silicon Accounts no longer use.
+    let earlier = value.get("version").and_then(Value::as_u64) == Some(2);
+    let unversioned = value.is_object()
         && value.get("version").is_none()
         && ["org_id", "actor", "refresh_token", "access_token"]
             .iter()
             .any(|key| value.get(key).is_some());
-    if legacy {
+    if earlier || unversioned {
         Loaded::Legacy
     } else {
         Loaded::Unreadable
@@ -486,7 +492,7 @@ mod tests {
     }
 
     fn current() -> Value {
-        json!({"version":2,"app_id":"commit","accounts_url":"http://localhost:9590","api_url":"http://127.0.0.1:4141",
+        json!({"version":3,"app_id":"commit","accounts_url":"http://localhost:9590","api_url":"http://127.0.0.1:4141",
             "access_token":"eyJ.a.b","refresh_token":"sar_x","expires_at":1,"account":{"uuid":"zQo","id":"c:ada","kind":"carbon"},
             "method":"device","signed_in_at":1})
     }
@@ -498,15 +504,19 @@ mod tests {
             Loaded::Session(_)
         ));
         let legacy = json!({"access_token":"oat","refresh_token":"ort","org_id":"tos","actor":{"type":"carbon","public_id":"c:a"}});
-        assert!(matches!(
-            classify(legacy.to_string().as_bytes()),
-            Loaded::Legacy
-        ));
+        let mut before_the_address_change = current();
+        before_the_address_change["version"] = json!(2);
+        for earlier in [legacy, before_the_address_change] {
+            assert!(matches!(
+                classify(earlier.to_string().as_bytes()),
+                Loaded::Legacy
+            ));
+        }
         for unreadable in [
             &b"garbage"[..],
             b"[]",
             b"{}",
-            b"{\"version\":2}",
+            b"{\"version\":4}",
             b"{\"version\":3,\"access_token\":\"x\"}",
         ] {
             assert!(

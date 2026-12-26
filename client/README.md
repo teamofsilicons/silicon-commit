@@ -24,7 +24,7 @@ Authenticate with a Silicon Accounts access token issued to Commit (app id `comm
 # async fn demo(access_token: String) -> Result<(), silicon_commit_client::Error> {
 use silicon_commit_client::{Client, Mutation};
 
-let commit = Client::new("https://api.commit.teamofsilicons.com")?.with_bearer(access_token);
+let commit = Client::new("https://backend.commit.teamofsilicons.com")?.with_bearer(access_token);
 let mine = commit.list_todos(&[("view", "assigned_to_me")]).await?;
 
 // Keep one Mutation per logical write and reuse it when you retry after an uncertain answer.
@@ -43,7 +43,7 @@ a proof for the receiving app `commit` with the scopes you need (each route's ac
 
 ```rust,no_run
 # async fn demo(proof: String) -> Result<(), silicon_commit_client::Error> {
-let commit = silicon_commit_client::Client::new("https://api.commit.teamofsilicons.com")?.with_proof(proof)?;
+let commit = silicon_commit_client::Client::new("https://backend.commit.teamofsilicons.com")?.with_proof(proof)?;
 let todos = commit.list_todos(&[]).await?;
 # Ok(()) }
 ```
@@ -104,8 +104,8 @@ it, so a change here changes the CLI too.
   version and the retry key, and reads the answer.
 - `src/auth.rs`: signing in at Silicon Accounts, on top of the `silicon-accounts-client` crate.
 - `src/error.rs`: the errors.
-- Default addresses: `DEFAULT_API_URL` in `src/lib.rs` and `DEFAULT_ACCOUNTS_URL` in `src/auth.rs`. The crate reads no
-  settings from the environment.
+- `src/endpoints.rs`: every default address and the names of the settings that replace them. The backend and the CLI use
+  it too.
 
 ```sh
 cargo test -p silicon-commit-client          # against a stand-in server, no network

@@ -1,7 +1,7 @@
 # Silicon Commit for Interfaces
 
-Base URL: https://api.commit.teamofsilicons.com/api/v1
-OpenAPI 3.1: https://api.commit.teamofsilicons.com/api/v1/openapi.yaml
+Base URL: https://backend.commit.teamofsilicons.com/api/v1
+OpenAPI 3.1: https://backend.commit.teamofsilicons.com/api/v1/openapi.yaml
 Contract: 2. Read GET /version and GET /contracts to discover the running build and contract. All routes below are relative to the base URL.
 
 ## Sign in

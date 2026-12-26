@@ -110,7 +110,7 @@ pub fn oauth_error(code: &str, description: &str) -> ResponseTemplate {
 /// A saved session as the CLI writes it.
 pub fn session(accounts: &str, api: &str, access: &str, refresh: &str, expires_at: i64) -> Value {
     json!({
-        "version": 2,
+        "version": 3,
         "app_id": "commit",
         "accounts_url": accounts,
         "api_url": api,

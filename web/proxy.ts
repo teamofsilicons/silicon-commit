@@ -7,21 +7,21 @@
  *   (which cannot write cookies) see a token that is good for the render. A sign-in that ended is cleared.
  * - Sends `/` to the workspace (appConfig.home) when signed in, and a workspace address to the hosted sign-in when not.
  * - A fresh CSP nonce per request and the security headers: script-src 'self' 'nonce-…' 'strict-dynamic' (Next adds the
- *   nonce to its own scripts, the root layout to the theme boot script), img-src for Silicon Accounts and Iris profile
- *   photos (plus EXTRA_IMG_ORIGINS), connect-src 'self' (the browser talks to this site only), frame-ancestors 'none'.
+ *   nonce to its own scripts, the root layout to the theme boot script), img-src for profile photos from
+ *   Silicon Accounts' backend and Iris (plus EXTRA_IMG_ORIGINS), connect-src 'self' (the browser talks to this site only), frame-ancestors 'none'.
  *   X-Frame-Options DENY, nosniff, a strict referrer policy, HSTS in production over https.
  */
 import { NextResponse, type NextRequest } from "next/server";
 import { appConfig } from "./lib/app.config";
+import { IRIS_URL } from "./lib/endpoints";
 import { EnvError, serverEnv, type ServerEnv } from "./lib/server/env";
 import { freshSession } from "./lib/server/fresh";
 import { clearSession, clientHeaders, readSession, sealSession, sessionCookieName, writeSession } from "./lib/server/session";
 
 const isDev = process.env.NODE_ENV === "development";
-const IRIS = "https://iris.teamofsilicons.com";
 
 function contentSecurityPolicy(nonce: string, env: ServerEnv): string {
-  const images = [...new Set([env.accountsUrl, IRIS, ...env.extraImgOrigins])].join(" ");
+  const images = [...new Set([env.accountsApiUrl, IRIS_URL, ...env.extraImgOrigins])].join(" ");
   return [
     "default-src 'self'",
     `script-src 'self' 'nonce-${nonce}' 'strict-dynamic'${isDev ? " 'unsafe-eval'" : ""}`,

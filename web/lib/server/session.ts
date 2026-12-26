@@ -24,6 +24,8 @@ export interface StoredSession {
   v: 1;
   /** Durable server session identity; absent on cookies issued before recovery support. */
   sid?: string;
+  /** The Silicon Accounts backend that issued the tokens. */
+  ab: string;
   /** Access token (an EdDSA JWT, aud = this app, 30 minutes). */
   at: string;
   /** Refresh token (sar_…, rotates on every use). */
@@ -84,6 +86,8 @@ export function sessionFromCookie(cookie: string | undefined | null, now = Date.
   if (!value || value.v !== 1 || typeof value.at !== "string" || typeof value.rt !== "string" || typeof value.ae !== "number") return null;
   if (typeof value.re !== "number" || value.re <= now) return null;
   if (!value.acct || typeof value.acct.uuid !== "string") return null;
+  // Tokens are never sent to another Silicon Accounts than the one that issued them: after a change, sign in again.
+  if (value.ab !== serverEnv().accountsApiUrl) return null;
   return value;
 }
 

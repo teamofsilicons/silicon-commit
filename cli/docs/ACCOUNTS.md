@@ -8,14 +8,29 @@ the deployment secret store or an ignored local `.env`.
 
 | Variable | Meaning |
 | --- | --- |
-| `ACCOUNTS_URL` | Public Accounts origin (default `https://accounts.teamofsilicons.com`). Every access token's `iss` must equal it exactly. |
-| `ACCOUNTS_API_URL` | Optional server-to-server origin; defaults to `ACCOUNTS_URL`. |
+| `SILICON_ACCOUNTS_BACKEND_URL` | Where Commit calls Silicon Accounts (default `https://backend.accounts.teamofsilicons.com`). For a Silicon Accounts you run yourself, this is the only address to set. |
+| `SILICON_ACCOUNTS_URL` | Its pages, where a Carbon signs in. Optional: read from the backend. |
+| `SILICON_CONTACTS_BACKEND_URL`, `SILICON_ORGANIZATIONS_BACKEND_URL` | Silicon Contacts and Silicon Organizations (default `https://backend.contacts.teamofsilicons.com` and `https://backend.organizations.teamofsilicons.com`). |
+| `SILICON_COMMIT_BACKEND_URL` | Commit's own public backend address, used in `Location` headers. |
 | `COMMIT_APP_ID` | Commit's app id (default `commit`); tokens must carry it as `aud`. |
 | `COMMIT_APP_SECRET` | Required. Used for lookups, introspection, proof verification and userinfo. |
 | `COMMIT_ACCOUNTS_WEBHOOK_SECRET` | The `whsec_…` secret Accounts signs Commit's webhook with. Required in production; without it `POST /webhook/` answers 503. |
 | `COMMIT_PROOF_ISSUERS` | Which apps may act for an account, per scope: `scope=app_id` entries separated by commas, `*=app_id` for every scope. Empty refuses every proof. |
 
 Plain `http://` is accepted only for `localhost`/`127.0.0.1` (a local Accounts stack) and never in production.
+
+### Which addresses Commit uses
+
+`<app>.teamofsilicons.com` is an app's pages and `backend.<app>.teamofsilicons.com` its backend. Commit calls only
+backends. The defaults are in one file, `client/src/endpoints.rs`.
+
+Every access token's `iss` must equal the issuer of the configured Silicon Accounts exactly. For the hosted one that is
+`https://accounts.teamofsilicons.com`: a name, not the address Commit calls. For any other, Commit reads the issuer and
+the sign-in page from `<backend>/.well-known/openid-configuration` when it starts, and does not start without them.
+Signing keys come from `<backend>/.well-known/jwks.json`.
+
+`ACCOUNTS_URL`, `ACCOUNTS_API_URL`, `COMMIT_CONTACTS_URL`, `COMMIT_ORGANIZATIONS_URL` and `COMMIT_PUBLIC_BASE_URL` are no
+longer read. The API names any that are still set when it starts.
 
 ## How a request is authenticated
 
@@ -34,7 +49,7 @@ Plain `http://` is accepted only for `localhost`/`127.0.0.1` (a local Accounts s
 
 ## The account webhook
 
-Configure Commit's app webhook at Silicon Accounts with the URL `https://api.commit.teamofsilicons.com/webhook/`
+Configure Commit's app webhook at Silicon Accounts with the URL `https://backend.commit.teamofsilicons.com/webhook/`
 and the events `account.id_changed`, `account.updated`, `account.deleted`, `membership.signed_out`,
 `membership.access_removed` and `silicon.custodian_changed`. Commit answers 401 for a bad signature or a timestamp
 more than five minutes off, 400 for a body that is not an event, and 200 otherwise (repeated event ids are

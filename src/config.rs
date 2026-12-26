@@ -9,6 +9,7 @@ use std::{
 };
 
 use secrecy::{ExposeSecret as _, SecretString};
+use silicon_commit_client::endpoints;
 use thiserror::Error;
 use url::Url;
 
@@ -116,10 +117,14 @@ pub struct IntegrationSettings {
 /// Silicon Accounts settings for the API process.
 #[derive(Clone, Debug)]
 pub struct AccountsSettings {
-    /// `ACCOUNTS_URL`: the public origin. Every access token's `iss` must equal it exactly.
-    pub issuer: String,
-    /// `ACCOUNTS_API_URL` (defaults to `ACCOUNTS_URL`): where Commit calls Accounts server to server.
-    pub api_url: Url,
+    /// Every access token's `iss` must equal this exactly. `None` until it is read from the
+    /// backend's `/.well-known/openid-configuration`; never derived from the backend address.
+    pub issuer: Option<String>,
+    /// `SILICON_ACCOUNTS_URL`: the pages a Carbon signs in on. `None` until it is read from the
+    /// same document.
+    pub pages_url: Option<Url>,
+    /// `SILICON_ACCOUNTS_BACKEND_URL`: where Commit calls Silicon Accounts.
+    pub backend_url: Url,
     /// `COMMIT_APP_ID`: Commit's app id at Silicon Accounts; tokens must carry it as `aud`.
     pub app_id: String,
     /// `COMMIT_APP_SECRET`: Commit's app secret (API only).
@@ -351,7 +356,7 @@ fn load_api_server_settings(
 ) -> Result<ServerSettings, SettingsError> {
     let settings = ServerSettings {
         bind_addr: parse_or("COMMIT_BIND_ADDR", "127.0.0.1:8080")?,
-        public_base_url: parse_url_or("COMMIT_PUBLIC_BASE_URL", "http://127.0.0.1:8080/api/v1/")?,
+        public_base_url: load_public_base_url()?,
         cors_allowed_origins: parse_optional_origins("COMMIT_CORS_ALLOWED_ORIGINS")?,
         request_timeout: duration_secs("COMMIT_REQUEST_TIMEOUT_SECONDS", 15)?,
         max_body_bytes: parse_or("COMMIT_MAX_BODY_BYTES", "1048576")?,
@@ -380,7 +385,7 @@ fn inactive_server_settings() -> Result<ServerSettings, SettingsError> {
     Ok(ServerSettings {
         bind_addr: SocketAddr::from(([127, 0, 0, 1], 0)),
         public_base_url: parse_url_value(
-            "COMMIT_PUBLIC_BASE_URL",
+            "SILICON_COMMIT_BACKEND_URL",
             "http://unused.invalid/api/v1/",
         )?,
         cors_allowed_origins: Vec::new(),
@@ -400,8 +405,9 @@ fn load_integrations(
         RuntimeProfile::Api => load_accounts_settings()?,
         // The worker never calls Silicon Accounts and never reads its credentials.
         RuntimeProfile::Worker => AccountsSettings {
-            issuer: String::new(),
-            api_url: parse_url_value("ACCOUNTS_API_URL", "http://unused.invalid/")?,
+            issuer: None,
+            pages_url: None,
+            backend_url: parse_url_value("SILICON_ACCOUNTS_BACKEND_URL", "http://unused.invalid/")?,
             app_id: DEFAULT_APP_ID.to_owned(),
             app_secret: None,
             webhook_secret: None,
@@ -419,11 +425,15 @@ fn load_integrations(
 
 /// Commit's app id at Silicon Accounts.
 pub const DEFAULT_APP_ID: &str = "commit";
-/// Production Silicon Accounts.
-pub const DEFAULT_ACCOUNTS_URL: &str = "https://accounts.teamofsilicons.com";
 
-/// Environment variables Commit no longer reads: the IAM/Honeycomb era's, and the removed telemetry's.
-const RETIRED_VARIABLES: [&str; 14] = [
+/// Environment variables Commit no longer reads: the earlier names of its addresses (now
+/// `SILICON_<APP>_BACKEND_URL`), the IAM/Honeycomb era's, and the removed telemetry's.
+const RETIRED_VARIABLES: [&str; 19] = [
+    "ACCOUNTS_URL",
+    "ACCOUNTS_API_URL",
+    "COMMIT_PUBLIC_BASE_URL",
+    "COMMIT_CONTACTS_URL",
+    "COMMIT_ORGANIZATIONS_URL",
     "COMMIT_AUTH_MODE",
     "COMMIT_IAM_BASE_URL",
     "COMMIT_IAM_APP_ID",
@@ -450,12 +460,11 @@ pub fn retired_variables_still_set() -> Vec<&'static str> {
 }
 
 fn load_accounts_settings() -> Result<AccountsSettings, SettingsError> {
-    let public_value = value_or("ACCOUNTS_URL", DEFAULT_ACCOUNTS_URL);
-    let public_url = parse_accounts_origin("ACCOUNTS_URL", &public_value)?;
-    let api_url = match optional("ACCOUNTS_API_URL") {
-        Some(value) => parse_accounts_origin("ACCOUNTS_API_URL", &value)?,
-        None => public_url.clone(),
-    };
+    let AccountsAddresses {
+        backend_url,
+        issuer,
+        pages_url,
+    } = accounts_addresses(optional)?;
     let app_id = value_or("COMMIT_APP_ID", DEFAULT_APP_ID);
     if app_id.is_empty()
         || app_id.len() > 80
@@ -474,8 +483,9 @@ fn load_accounts_settings() -> Result<AccountsSettings, SettingsError> {
     )
     .map_err(|reason| invalid("COMMIT_PROOF_ISSUERS", reason))?;
     Ok(AccountsSettings {
-        issuer: public_value.trim_end_matches('/').to_owned(),
-        api_url,
+        issuer,
+        pages_url,
+        backend_url,
         app_id,
         app_secret: optional_secret("COMMIT_APP_SECRET"),
         webhook_secret: optional_secret("COMMIT_ACCOUNTS_WEBHOOK_SECRET"),
@@ -483,13 +493,62 @@ fn load_accounts_settings() -> Result<AccountsSettings, SettingsError> {
     })
 }
 
+/// Where Silicon Accounts is, as far as the environment says.
+struct AccountsAddresses {
+    backend_url: Url,
+    issuer: Option<String>,
+    pages_url: Option<Url>,
+}
+
+/// Works out the Silicon Accounts addresses from the environment (`get` reads one variable).
+///
+/// `SILICON_ACCOUNTS_BACKEND_URL` alone is enough for any Silicon Accounts: what it leaves
+/// open is read from that backend at start.
+fn accounts_addresses(
+    get: impl Fn(&'static str) -> Option<String>,
+) -> Result<AccountsAddresses, SettingsError> {
+    let address = |name, default: Option<&str>| {
+        get(name)
+            .as_deref()
+            .or(default)
+            .map(|value| parse_accounts_origin(name, value))
+            .transpose()
+    };
+    let backend_url = match address(endpoints::ACCOUNTS_BACKEND_ENV, None)? {
+        Some(url) => url,
+        None => parse_accounts_origin(
+            endpoints::ACCOUNTS_BACKEND_ENV,
+            endpoints::ACCOUNTS_BACKEND_URL,
+        )?,
+    };
+    let hosted = endpoints::is_hosted_accounts(backend_url.as_str());
+    Ok(AccountsAddresses {
+        backend_url,
+        issuer: hosted.then(|| endpoints::ACCOUNTS_ISSUER.to_owned()),
+        pages_url: address(
+            endpoints::ACCOUNTS_ENV,
+            hosted.then_some(endpoints::ACCOUNTS_URL),
+        )?,
+    })
+}
+
+/// The Silicon Accounts backend the environment names, for the commands that only call it.
+///
+/// # Errors
+///
+/// Returns an error naming the variable whose value is not a usable Silicon Accounts address.
+pub fn accounts_backend_url() -> Result<Url, SettingsError> {
+    accounts_addresses(optional).map(|addresses| addresses.backend_url)
+}
+
 /// An Accounts origin: https, or plain http only on this machine (the local Accounts stack).
-fn parse_accounts_origin(name: &'static str, value: &str) -> Result<Url, SettingsError> {
+pub(crate) fn parse_accounts_origin(name: &'static str, value: &str) -> Result<Url, SettingsError> {
     let url = Url::parse(value).map_err(|error| {
         invalid(
             name,
             format!(
-                "`{value}` is not a URL ({error}); use an origin such as {DEFAULT_ACCOUNTS_URL}"
+                "`{value}` is not a URL ({error}); use an origin such as {}",
+                endpoints::ACCOUNTS_BACKEND_URL
             ),
         )
     })?;
@@ -763,11 +822,25 @@ fn validate_api_integrations(
         return Err(SettingsError::Missing("COMMIT_APP_SECRET"));
     }
     if environment == RuntimeEnvironment::Production {
-        for (name, url) in [
-            ("ACCOUNTS_URL", Url::parse(&accounts.issuer).ok()),
-            ("ACCOUNTS_API_URL", Some(accounts.api_url.clone())),
+        let issuer = accounts.issuer.as_deref().map(Url::parse);
+        for (name, https) in [
+            (
+                "SILICON_ACCOUNTS_BACKEND_URL",
+                issuer.is_none_or(|url| url.is_ok_and(|url| url.scheme() == "https")),
+            ),
+            (
+                "SILICON_ACCOUNTS_URL",
+                accounts
+                    .pages_url
+                    .as_ref()
+                    .is_none_or(|url| url.scheme() == "https"),
+            ),
+            (
+                "SILICON_ACCOUNTS_BACKEND_URL",
+                accounts.backend_url.scheme() == "https",
+            ),
         ] {
-            if url.is_none_or(|url| url.scheme() != "https") {
+            if !https {
                 return Err(invalid(name, "production requires https"));
             }
         }
@@ -849,11 +922,29 @@ fn validate_database_transport(
     Ok(())
 }
 
+/// `SILICON_COMMIT_BACKEND_URL`, this backend's own origin, else a local address.
+fn load_public_base_url() -> Result<Url, SettingsError> {
+    const NAME: &str = endpoints::COMMIT_BACKEND_ENV;
+    public_base_url_of(NAME, &value_or(NAME, "http://127.0.0.1:8080"))
+}
+
+fn public_base_url_of(name: &'static str, origin: &str) -> Result<Url, SettingsError> {
+    let url = parse_url_value(name, origin)?;
+    if url.path() != "/" || url.query().is_some() || url.fragment().is_some() {
+        return Err(invalid(
+            name,
+            "must be Commit's backend origin, without a path, query or fragment",
+        ));
+    }
+    url.join("/api/v1/")
+        .map_err(|error| invalid(name, error.to_string()))
+}
+
 fn validate_public_base_url(
     environment: RuntimeEnvironment,
     url: &Url,
 ) -> Result<(), SettingsError> {
-    const NAME: &str = "COMMIT_PUBLIC_BASE_URL";
+    const NAME: &str = "SILICON_COMMIT_BACKEND_URL";
     validate_http_url(environment, url, NAME)?;
     if url.path() != "/api/v1/" || url.query().is_some() || url.fragment().is_some() {
         return Err(invalid(
@@ -883,11 +974,6 @@ fn validate_http_url(
         return Err(invalid(name, "must use HTTP or HTTPS"));
     }
     Ok(())
-}
-
-fn parse_url_or(name: &'static str, default: &str) -> Result<Url, SettingsError> {
-    let value = value_or(name, default);
-    parse_url_value(name, &value)
 }
 
 fn parse_url_value(name: &'static str, value: &str) -> Result<Url, SettingsError> {
@@ -979,8 +1065,8 @@ mod tests {
 
     use super::{
         AccountsSettings, IntegrationSettings, LimitSettings, ProofIssuers, RuntimeEnvironment,
-        RuntimeProfile, SettingsError, WorkerSettings, environment_from_value,
-        parse_accounts_origin, parse_url_value, validate_database_transport,
+        RuntimeProfile, SettingsError, WorkerSettings, accounts_addresses, environment_from_value,
+        parse_accounts_origin, parse_url_value, public_base_url_of, validate_database_transport,
         validate_domain_limit_caps, validate_i64_quantity, validate_integrations,
         validate_public_base_url, validate_worker_settings,
     };
@@ -1079,28 +1165,39 @@ mod tests {
             "http://[::1]:9590",
         ] {
             assert!(
-                parse_accounts_origin("ACCOUNTS_URL", local).is_ok(),
+                parse_accounts_origin("SILICON_ACCOUNTS_BACKEND_URL", local).is_ok(),
                 "{local}"
             );
         }
         assert!(
-            parse_accounts_origin("ACCOUNTS_URL", "https://accounts.teamofsilicons.com").is_ok()
+            parse_accounts_origin(
+                "SILICON_ACCOUNTS_BACKEND_URL",
+                "https://accounts.teamofsilicons.com"
+            )
+            .is_ok()
         );
-        let remote = parse_accounts_origin("ACCOUNTS_URL", "http://accounts.example.com");
+        let remote = parse_accounts_origin(
+            "SILICON_ACCOUNTS_BACKEND_URL",
+            "http://accounts.example.com",
+        );
         assert!(matches!(
             remote,
-            Err(SettingsError::Invalid { name: "ACCOUNTS_URL", ref reason }) if reason.contains("plain http is accepted only for localhost")
+            Err(SettingsError::Invalid { name: "SILICON_ACCOUNTS_BACKEND_URL", ref reason }) if reason.contains("plain http is accepted only for localhost")
         ));
         assert!(
-            parse_accounts_origin("ACCOUNTS_URL", "https://user:pw@accounts.example.com").is_err()
+            parse_accounts_origin(
+                "SILICON_ACCOUNTS_BACKEND_URL",
+                "https://user:pw@accounts.example.com"
+            )
+            .is_err()
         );
-        assert!(parse_accounts_origin("ACCOUNTS_URL", "not a url").is_err());
+        assert!(parse_accounts_origin("SILICON_ACCOUNTS_BACKEND_URL", "not a url").is_err());
     }
 
     #[test]
     fn production_rejects_a_loopback_accounts_url() {
         let mut integrations = integration_settings();
-        integrations.accounts.issuer = "http://localhost:9590".to_owned();
+        integrations.accounts.issuer = Some("http://localhost:9590".to_owned());
         assert!(matches!(
             validate_integrations(
                 RuntimeProfile::Api,
@@ -1108,10 +1205,110 @@ mod tests {
                 &integrations,
             ),
             Err(SettingsError::Invalid {
-                name: "ACCOUNTS_URL",
+                name: "SILICON_ACCOUNTS_BACKEND_URL",
                 ..
             })
         ));
+        let mut integrations = integration_settings();
+        integrations.accounts.backend_url = url("http://localhost:9589");
+        assert!(matches!(
+            validate_integrations(
+                RuntimeProfile::Api,
+                RuntimeEnvironment::Production,
+                &integrations,
+            ),
+            Err(SettingsError::Invalid {
+                name: "SILICON_ACCOUNTS_BACKEND_URL",
+                ..
+            })
+        ));
+    }
+
+    /// The addresses for an environment: backend, issuer and pages (`-` when left to discovery).
+    fn addresses(set: &[(&str, &str)]) -> Result<[String; 3], SettingsError> {
+        let get = |name: &'static str| {
+            set.iter()
+                .find(|(key, _)| *key == name)
+                .map(|(_, value)| (*value).to_owned())
+        };
+        let found = accounts_addresses(get)?;
+        let text = |url: &Url| url.as_str().trim_end_matches('/').to_owned();
+        Ok([
+            text(&found.backend_url),
+            found.issuer.unwrap_or_else(|| "-".to_owned()),
+            found
+                .pages_url
+                .as_ref()
+                .map_or_else(|| "-".to_owned(), text),
+        ])
+    }
+
+    #[test]
+    fn the_accounts_backend_address_is_enough_and_the_rest_is_left_to_discovery() {
+        const PAGES: &str = "https://accounts.teamofsilicons.com";
+        const BACKEND: &str = "https://backend.accounts.teamofsilicons.com";
+        const OWN: &str = "https://backend.accounts.example.org";
+        const OWN_PAGES: &str = "https://accounts.example.org";
+        type Case<'a> = (&'a [(&'a str, &'a str)], [&'a str; 3]);
+        let cases: [Case<'_>; 5] = [
+            // Nothing set: the hosted Silicon Accounts, whose issuer is not its backend address.
+            (&[], [BACKEND, PAGES, PAGES]),
+            (
+                &[("SILICON_ACCOUNTS_BACKEND_URL", BACKEND)],
+                [BACKEND, PAGES, PAGES],
+            ),
+            (&[("SILICON_ACCOUNTS_BACKEND_URL", OWN)], [OWN, "-", "-"]),
+            (
+                &[
+                    ("SILICON_ACCOUNTS_BACKEND_URL", OWN),
+                    ("SILICON_ACCOUNTS_URL", OWN_PAGES),
+                ],
+                [OWN, "-", OWN_PAGES],
+            ),
+            // The names from before are not read any more.
+            (
+                &[("ACCOUNTS_URL", OWN_PAGES), ("ACCOUNTS_API_URL", OWN)],
+                [BACKEND, PAGES, PAGES],
+            ),
+        ];
+        for (set, expected) in cases {
+            let found = addresses(set).unwrap_or_else(|error| panic!("{set:?}: {error}"));
+            assert_eq!(found, expected.map(str::to_owned), "{set:?}");
+        }
+        assert!(matches!(
+            addresses(&[(
+                "SILICON_ACCOUNTS_BACKEND_URL",
+                "http://accounts.example.org"
+            )]),
+            Err(SettingsError::Invalid {
+                name: "SILICON_ACCOUNTS_BACKEND_URL",
+                ..
+            })
+        ));
+    }
+
+    #[test]
+    fn the_backend_origin_gives_the_public_api_address() {
+        const NAME: &str = "SILICON_COMMIT_BACKEND_URL";
+        for given in [
+            "https://backend.commit.teamofsilicons.com",
+            "https://backend.commit.teamofsilicons.com/",
+        ] {
+            let found = public_base_url_of(NAME, given);
+            assert!(
+                found.is_ok_and(|url| {
+                    url.as_str() == "https://backend.commit.teamofsilicons.com/api/v1/"
+                }),
+                "{given}"
+            );
+        }
+        for refused in [
+            "https://backend.commit.teamofsilicons.com/api/v1/",
+            "https://backend.commit.teamofsilicons.com?x=1",
+            "backend.commit.teamofsilicons.com",
+        ] {
+            assert!(public_base_url_of(NAME, refused).is_err(), "{refused}");
+        }
     }
 
     #[test]
@@ -1212,7 +1409,10 @@ mod tests {
 
     #[test]
     fn public_base_url_is_the_canonical_v1_mount() {
-        let canonical = parse_url_value("COMMIT_PUBLIC_BASE_URL", "https://commit.example/api/v1");
+        let canonical = parse_url_value(
+            "SILICON_COMMIT_BACKEND_URL",
+            "https://commit.example/api/v1",
+        );
         assert!(canonical.as_ref().is_ok_and(|url| {
             validate_public_base_url(RuntimeEnvironment::Production, url).is_ok()
         }));
@@ -1223,7 +1423,7 @@ mod tests {
             "https://commit.example/api/v2/",
             "https://commit.example/api/v1/?source=bad",
         ] {
-            let url = parse_url_value("COMMIT_PUBLIC_BASE_URL", value);
+            let url = parse_url_value("SILICON_COMMIT_BACKEND_URL", value);
             assert!(url.as_ref().is_ok_and(|url| {
                 validate_public_base_url(RuntimeEnvironment::Production, url).is_err()
             }));
@@ -1419,8 +1619,9 @@ mod tests {
     fn integration_settings() -> IntegrationSettings {
         IntegrationSettings {
             accounts: AccountsSettings {
-                issuer: "https://accounts.teamofsilicons.com".to_owned(),
-                api_url: url("https://accounts.teamofsilicons.com/"),
+                issuer: Some("https://accounts.teamofsilicons.com".to_owned()),
+                pages_url: Some(url("https://accounts.teamofsilicons.com/")),
+                backend_url: url("https://backend.accounts.teamofsilicons.com/"),
                 app_id: "commit".to_owned(),
                 app_secret: Some(SecretString::from("sa_app_commit_test")),
                 webhook_secret: Some(SecretString::from("whsec_test")),

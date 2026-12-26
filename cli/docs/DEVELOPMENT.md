@@ -1,11 +1,11 @@
 # Build on Commit
 
-Use the stateless `silicon-commit-client` Rust crate. Keep the API origin and the account's Silicon Accounts access
+Use the stateless `silicon-commit-client` Rust crate. Keep the backend address and the account's Silicon Accounts access
 token explicit. The same APIs back the CLI and browser. Store accounts by their permanent uuid; `c:`/`si:` ids are
 display data and can change.
 
 ```rust,ignore
-let client = silicon_commit_client::Client::new("https://api.commit.teamofsilicons.com")?
+let client = silicon_commit_client::Client::new("https://backend.commit.teamofsilicons.com")?
     .with_bearer(access_token);
 let projects = client.list_projects(&[]).await?;
 ```
@@ -25,8 +25,8 @@ guides for complete contracts.
 ## Run it locally
 
 The backend is Rust/Axum/PostgreSQL. Run the database migrations before the API or worker, and keep runtime roles
-separate from migration authority. Point Commit at Silicon Accounts with `ACCOUNTS_URL` (a local stack may use
-`http://localhost:…`), `COMMIT_APP_SECRET` and `COMMIT_ACCOUNTS_WEBHOOK_SECRET`; `.env.example` lists every setting.
+separate from migration authority. Point Commit at Silicon Accounts with
+`SILICON_ACCOUNTS_BACKEND_URL` (a local stack may use `http://localhost:…`), `COMMIT_APP_SECRET` and `COMMIT_ACCOUNTS_WEBHOOK_SECRET`; `.env.example` lists every setting.
 
 To run Commit against a local Silicon Accounts stack (the Silicon Accounts testkit), point
 `COMMIT_TEST_STACK` at the stack's JSON file and run `scripts/dev-accounts.sh`: it migrates a local database, starts

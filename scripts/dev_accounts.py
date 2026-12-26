@@ -22,8 +22,8 @@ through its environment.
 Configuration (environment):
   COMMIT_TEST_STACK        JSON file describing the stack: accounts_public_url, accounts_api_url,
                            apps.commit.app_secret, apps.commit.webhook_secret_seeded (the testkit's stack file shape)
-  ACCOUNTS_URL             Silicon Accounts public URL, the token issuer (default: stack file, else http://localhost:9590)
-  ACCOUNTS_API_URL         where Commit calls Silicon Accounts (default: stack file, else ACCOUNTS_URL)
+  SILICON_ACCOUNTS_URL     Silicon Accounts' pages (default: stack file, else http://localhost:9590)
+  SILICON_ACCOUNTS_BACKEND_URL  where Commit calls Silicon Accounts (default: stack file, else the pages' address)
   COMMIT_APP_SECRET        Commit's app secret at that stack (default: stack file)
   COMMIT_DEV_BASE          port block base (default 4140: web 4140, API 4141)
   COMMIT_DEV_DATABASE_URL  default postgres://postgres@127.0.0.1:5460/commit_e2e (its user owns the schema)
@@ -125,10 +125,10 @@ def load_config():
         except (OSError, ValueError) as error:
             raise Failure(f"COMMIT_TEST_STACK={stack_file} is not a readable JSON stack file: {error}") from None
     app = (stack.get("apps") or {}).get(APP_ID) or {}
-    accounts_url = loopback_url("ACCOUNTS_URL", env("ACCOUNTS_URL") or stack.get("accounts_public_url")
-                                or "http://localhost:9590")
-    accounts_api_url = loopback_url("ACCOUNTS_API_URL", env("ACCOUNTS_API_URL") or stack.get("accounts_api_url")
-                                    or accounts_url)
+    accounts_url = loopback_url("SILICON_ACCOUNTS_URL", env("SILICON_ACCOUNTS_URL")
+                                or stack.get("accounts_public_url") or "http://localhost:9590")
+    accounts_api_url = loopback_url("SILICON_ACCOUNTS_BACKEND_URL", env("SILICON_ACCOUNTS_BACKEND_URL")
+                                    or stack.get("accounts_api_url") or accounts_url)
     app_secret = env("COMMIT_APP_SECRET") or app.get("app_secret")
     if not app_secret:
         raise Failure("Commit's app secret at the local stack is unknown: set COMMIT_TEST_STACK to the stack file "
@@ -235,11 +235,11 @@ def service_env(cfg, webhook_secret, migrator=False):
         return env
     env.update({
         "COMMIT_BIND_ADDR": f"127.0.0.1:{cfg['api_port']}",
-        "COMMIT_PUBLIC_BASE_URL": f"{cfg['api_url']}/api/v1/",
+        "SILICON_COMMIT_BACKEND_URL": cfg["api_url"],
         "COMMIT_CORS_ALLOWED_ORIGINS": f"http://localhost:{cfg['base']},http://127.0.0.1:{cfg['base']}",
         "COMMIT_DATABASE_URL": cfg["database_url"],
-        "ACCOUNTS_URL": cfg["accounts_url"],
-        "ACCOUNTS_API_URL": cfg["accounts_api_url"],
+        "SILICON_ACCOUNTS_URL": cfg["accounts_url"],
+        "SILICON_ACCOUNTS_BACKEND_URL": cfg["accounts_api_url"],
         "COMMIT_APP_ID": APP_ID,
         "COMMIT_APP_SECRET": cfg["app_secret"],
         "COMMIT_PROOF_ISSUERS": cfg["proof_issuers"],
@@ -483,7 +483,8 @@ def main(argv=None):
         elif args.command == "status":
             print(json.dumps(status_of(cfg), indent=1))
         else:
-            print(f"export COMMIT_API_URL={cfg['api_url']}\nexport ACCOUNTS_URL={cfg['accounts_url']}")
+            print(f"export SILICON_COMMIT_BACKEND_URL={cfg['api_url']}\n"
+                  f"export SILICON_ACCOUNTS_BACKEND_URL={cfg['accounts_api_url']}")
     except Failure as error:
         print(f"dev-accounts: {error}", file=sys.stderr)
         return 1

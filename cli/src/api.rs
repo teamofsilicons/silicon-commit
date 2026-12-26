@@ -11,7 +11,7 @@ use serde_json::Value;
 use silicon_commit_client::auth::{AccountKind, peek_claims};
 use silicon_commit_client::{Client, Error as ClientError, Mutation};
 
-use crate::login::{elsewhere, targets};
+use crate::login::{Chosen, elsewhere, targets};
 use crate::output::{CliError, print_json};
 use crate::session::{self, Loaded};
 use crate::{Command, ProjectCommand, Root, SiliconCommand, TodoCommand, docs};
@@ -259,17 +259,17 @@ async fn call(root: &Root, mutation: &Mutation) -> Result<(Value, Option<Account
         root.command,
         Command::Health | Command::Ready | Command::Version
     ) {
-        let api = targets(root, saved.as_ref()).api_url;
+        let api = targets(&Chosen::read(root)?, saved.as_ref()).api_url;
         return Ok((execute(&client(&api, None)?, &root.command).await?, None));
     }
     if let Some(token) = &root.token {
-        let api = targets(root, saved.as_ref()).api_url;
+        let api = targets(&Chosen::read(root)?, saved.as_ref()).api_url;
         let kind = peek_claims(token).and_then(|c| c.kind);
         let client = client(&api, Some(token))?.with_mutation(mutation.clone());
         return Ok((execute(&client, &root.command).await?, kind));
     }
     let current = session::fresh(None, None).await?;
-    if let Some(error) = elsewhere(root, &current) {
+    if let Some(error) = elsewhere(&Chosen::read(root)?, &current) {
         return Err(error);
     }
     let kind = Some(current.account.kind);

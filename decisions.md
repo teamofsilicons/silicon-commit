@@ -1014,3 +1014,17 @@ writes destructive migrations; the runtime roles lose their grants on it. Calls 
 records nothing either. `commit config telemetry on|off` is still accepted and does nothing; the client's
 `with_telemetry`, `with_source` and `AccountsAuthBuilder::telemetry` are deprecated no-ops. `UNDERSTANDING.md` still
 asks every app to use Space Station; a Carbon decides whether to change it.
+
+## D-060 — Pages and backends have separate addresses
+
+**Status:** Accepted (2026-12-26); replaces `COMMIT_PUBLIC_BASE_URL` in D-046
+
+`<app>.teamofsilicons.com` is an app's pages, on Vercel, and `backend.<app>.teamofsilicons.com` its backend, on AWS.
+Commit's code calls only backends, its own at `backend.commit.teamofsilicons.com` and those of the other apps. The
+defaults are in one file for Rust (`client/src/endpoints.rs`) and one for the website (`web/lib/endpoints.ts`); a flag,
+then `SILICON_<APP>_BACKEND_URL` or `SILICON_<APP>_URL`, then a setting saved with `commit config` replaces them without
+a new build. Whoever runs their own Silicon Accounts sets only its backend address: Commit reads the issuer and the
+sign-in page from its `/.well-known/openid-configuration`. The issuer is a name and never follows the backend address.
+
+It is a clean break: the earlier addresses, variables and flags are gone, and sign-ins saved before it start again. Each
+sign-in is kept with the Silicon Accounts backend that issued it, and its tokens are never sent to another.

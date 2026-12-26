@@ -2,7 +2,7 @@
 
 > **This describes the previous machine.** Since 2026-12-25 production runs on a shared machine, set up as in
 > [`deploy/shared-host`](../shared-host/README.md). The EC2 instance named below no longer exists, and
-> `backend.commit.teamofsilicons.com` now answers that the old service is retired.
+> the addresses and settings below, and the scripts here, are from before the address change of 2026-12-26.
 
 Production API: https://api.commit.teamofsilicons.com/api/v1/ (Silicon Accounts events arrive at
 https://api.commit.teamofsilicons.com/webhook/). Documentation: https://docs.commit.teamofsilicons.com.

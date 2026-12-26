@@ -2,6 +2,18 @@
 
 Changes to the Commit service, the `commit` CLI and the `silicon-commit-client` crate, which share one version.
 
+## Unreleased
+
+The backend moves to `https://backend.commit.teamofsilicons.com`; `commit.teamofsilicons.com` serves pages only, and
+`api.commit.teamofsilicons.com` stops. No old name is kept, so this needs a new minor version.
+
+- Settings are now `SILICON_COMMIT_BACKEND_URL`, `SILICON_ACCOUNTS_BACKEND_URL`, `SILICON_ACCOUNTS_URL`,
+  `SILICON_CONTACTS_BACKEND_URL` and `SILICON_ORGANIZATIONS_BACKEND_URL`. The older names are no longer read.
+- CLI: `--backend-url` and `--accounts-backend-url` replace `--api-url` and `--accounts-url`, and
+  `commit config backend-url` and `commit config accounts-backend-url` save them. Everybody signs in again once.
+- `silicon-commit-client`: every address is a constant in `endpoints`.
+- Accounts' webhook for Commit must be registered again as `https://backend.commit.teamofsilicons.com/webhook/`.
+
 ## 0.6.1
 
 - Move from `silicon-accounts-client` 0.4.0 to 0.9.1. Signing in works as before.

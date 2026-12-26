@@ -13,7 +13,7 @@ use anyhow::{Context as _, bail};
 use secrecy::ExposeSecret as _;
 use silicon_accounts_client::AccountsClient;
 use silicon_commit::{
-    config::{DEFAULT_ACCOUNTS_URL, DEFAULT_APP_ID, MigrationSettings},
+    config::{DEFAULT_APP_ID, MigrationSettings, accounts_backend_url},
     domain::ActorType,
     infrastructure::postgres::{self, identity_links},
     logging,
@@ -28,7 +28,7 @@ const USAGE: &str = "usage:
       IAM principal UUID or the IAM-era c:/si: id (an id matches production principals only;
       name a former testing-environment principal by its UUID); an empty accounts_uuid unlinks.
       --dry-run reports and rolls back. --offline skips the Silicon Accounts lookups that check
-      each account's kind and current id (ACCOUNTS_URL, COMMIT_APP_ID, COMMIT_APP_SECRET).
+      each account's kind and current id (SILICON_ACCOUNTS_BACKEND_URL, COMMIT_APP_ID, COMMIT_APP_SECRET).
   commit-migrate link-identities --plan [--offline]
       Print the production IAM-era principals as a mapping template, with the uuid of the
       account Silicon Accounts knows under the same id today when it is reachable.";
@@ -155,13 +155,11 @@ fn accounts_client() -> anyhow::Result<Option<(AccountsClient, String, secrecy::
             "COMMIT_APP_SECRET is required to verify identity mappings; use --offline explicitly only for a reviewed offline mapping"
         );
     };
-    let url = std::env::var("ACCOUNTS_API_URL")
-        .or_else(|_| std::env::var("ACCOUNTS_URL"))
-        .unwrap_or_else(|_| DEFAULT_ACCOUNTS_URL.to_owned());
+    let url = accounts_backend_url()?;
     let app_id = std::env::var("COMMIT_APP_ID").unwrap_or_else(|_| DEFAULT_APP_ID.to_owned());
     let client = AccountsClient::builder()
         .base_url(url)
         .build()
-        .context("ACCOUNTS_URL is not a usable Silicon Accounts URL")?;
+        .context("the Silicon Accounts client could not be built")?;
     Ok(Some((client, app_id, secrecy::SecretString::from(secret))))
 }

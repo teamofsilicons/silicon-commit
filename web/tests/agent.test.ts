@@ -25,7 +25,7 @@ test("the sitemap lists the public pages with their date", () => {
 });
 
 test("llms.txt says what the app is, how a Silicon installs it and signs in, and where the docs are", () => {
-  const text = llmsTxt(ORIGIN);
+  const text = llmsTxt(ORIGIN, "https://backend.commit.teamofsilicons.com/api");
   assert.ok(text.startsWith(`# ${appConfig.name}\n\n> ${appConfig.tagline}\n`));
   assert.ok(text.includes(`\`silicon-apps install ${appConfig.appId}\``));
   assert.ok(text.includes(`\`silicon-accounts login --app ${appConfig.appId} -q | ${appConfig.cli!.command} login --slt-stdin\``));

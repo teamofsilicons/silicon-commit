@@ -1,5 +1,5 @@
 /**
- * The public files every app serves, built from lib/app.config.ts and PUBLIC_URL at request time:
+ * The public files every app serves, built from lib/app.config.ts and SILICON_COMMIT_URL at request time:
  *
  *   robots.txt   the landing page is open to every crawler, answer engines named and welcome; the workspace, the
  *                sign-in routes and the API proxy are kept out
@@ -46,7 +46,7 @@ export function sitemapXml(origin: string, modified: string): string {
   ].join("\n");
 }
 
-export function llmsTxt(origin: string): string {
+export function llmsTxt(origin: string, api: string): string {
   const { name, appId, description, tagline, links, cli, landing } = appConfig;
   const features = [...landing.forCarbons, ...landing.forSilicons].map(feature => `- ${feature.title}: ${feature.text}`);
   return [
@@ -71,8 +71,8 @@ export function llmsTxt(origin: string): string {
     "",
     `- [Docs](${links.docs})`,
     `- [${name} in the Silicon Apps store](${links.store})`,
-    "- [Interface API guide](https://api.commit.teamofsilicons.com/api/v1/interface)",
-    "- [OpenAPI contract](https://api.commit.teamofsilicons.com/api/v1/openapi.yaml)",
+    `- [Interface API guide](${api}/v1/interface)`,
+    `- [OpenAPI contract](${api}/v1/openapi.yaml)`,
     `- [Home page](${origin}/)`,
     "",
   ].join("\n");

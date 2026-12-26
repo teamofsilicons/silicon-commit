@@ -4,6 +4,7 @@ use crate::error::AppError;
 use reqwest::{Client, Method};
 use serde::Deserialize;
 use serde_json::Value;
+use silicon_commit_client::endpoints;
 use std::time::Duration;
 use url::Url;
 
@@ -48,11 +49,18 @@ fn origin(input: &str) -> Result<Url, ClientBuildError> {
 
 impl Collaboration {
     pub fn new() -> Result<Self, ClientBuildError> {
+        let address = |name: &str, default: &str| {
+            endpoints::from_env(name).unwrap_or_else(|| default.to_owned())
+        };
         Self::from_origins(
-            &std::env::var("COMMIT_CONTACTS_URL")
-                .unwrap_or_else(|_| "https://contacts.teamofsilicons.com".into()),
-            &std::env::var("COMMIT_ORGANIZATIONS_URL")
-                .unwrap_or_else(|_| "https://organizations.teamofsilicons.com".into()),
+            &address(
+                endpoints::CONTACTS_BACKEND_ENV,
+                endpoints::CONTACTS_BACKEND_URL,
+            ),
+            &address(
+                endpoints::ORGANIZATIONS_BACKEND_ENV,
+                endpoints::ORGANIZATIONS_BACKEND_URL,
+            ),
         )
     }
     pub(crate) fn from_origins(

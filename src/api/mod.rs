@@ -15,6 +15,7 @@ use axum::{
 };
 use secrecy::SecretString;
 use serde::Serialize;
+use silicon_commit_client::endpoints;
 use sqlx::PgPool;
 use thiserror::Error;
 use tokio::{net::TcpListener, sync::Semaphore};
@@ -73,6 +74,7 @@ pub struct AppState {
     pub(crate) webhook_secret: Option<SecretString>,
     pub(crate) app_id: String,
     pub(crate) accounts_url: String,
+    pub(crate) accounts_backend_url: String,
     public_base_url: Url,
 }
 
@@ -103,7 +105,8 @@ impl AppState {
             accounts,
             webhook_secret: None,
             app_id: crate::config::DEFAULT_APP_ID.to_owned(),
-            accounts_url: crate::config::DEFAULT_ACCOUNTS_URL.to_owned(),
+            accounts_url: endpoints::ACCOUNTS_URL.to_owned(),
+            accounts_backend_url: endpoints::ACCOUNTS_BACKEND_URL.to_owned(),
             public_base_url: normalized_base_url(public_base_url),
         }
     }
@@ -130,15 +133,17 @@ impl AppState {
         Ok(self)
     }
 
-    /// Sets the app id and the public Silicon Accounts URL clients sign in with.
+    /// Sets the app id, and the Silicon Accounts pages and backend clients sign in with.
     #[must_use]
     pub fn with_accounts(
         mut self,
         app_id: impl Into<String>,
         accounts_url: impl Into<String>,
+        accounts_backend_url: impl Into<String>,
     ) -> Self {
         self.app_id = app_id.into();
         self.accounts_url = accounts_url.into();
+        self.accounts_backend_url = accounts_backend_url.into();
         self
     }
 
@@ -202,7 +207,13 @@ impl AppState {
         .with_webhook_secret(integrations.accounts.webhook_secret.clone())
         .with_accounts(
             integrations.accounts.app_id.clone(),
-            integrations.accounts.issuer.clone(),
+            integrations
+                .accounts
+                .pages_url
+                .as_ref()
+                .ok_or(ClientBuildError::UnknownIssuer)?
+                .as_str(),
+            integrations.accounts.backend_url.as_str(),
         );
         state.collaboration =
             Some(crate::infrastructure::clients::collaboration::Collaboration::new()?);
@@ -320,7 +331,7 @@ pub enum ApiBuildError {
 ///
 /// Returns an error when dependency composition, PostgreSQL connection, socket
 /// binding, serving, or graceful shutdown fails.
-pub async fn serve(settings: Settings) -> anyhow::Result<()> {
+pub async fn serve(mut settings: Settings) -> anyhow::Result<()> {
     for name in crate::config::retired_variables_still_set() {
         tracing::warn!(
             variable = name,
@@ -335,6 +346,13 @@ pub async fn serve(settings: Settings) -> anyhow::Result<()> {
     if settings.integrations.accounts.proof_issuers.is_empty() {
         tracing::info!("COMMIT_PROOF_ISSUERS is empty: no app may act for an account with a proof");
     }
+    let integrations = &mut settings.integrations;
+    crate::infrastructure::clients::discovery::complete(
+        &mut integrations.accounts,
+        integrations.connect_timeout,
+        integrations.request_timeout,
+    )
+    .await?;
     let pool = postgres::connect(&settings.database, "silicon-commit-api").await?;
     let state = AppState::from_settings(&settings, pool)?;
     let app = router(state, &settings.server)?;
@@ -1332,8 +1350,11 @@ mod tests {
 
     #[tokio::test]
     async fn accounts_metadata_is_public() -> anyhow::Result<()> {
-        let state = test_state(Arc::new(RecordingIdentity::default()))?
-            .with_accounts("commit", "http://localhost:9590");
+        let state = test_state(Arc::new(RecordingIdentity::default()))?.with_accounts(
+            "commit",
+            "http://localhost:9590/",
+            "http://127.0.0.1:9589/",
+        );
         let app = router(state, &test_server_settings(4096)?)?;
         let response = app
             .oneshot(
@@ -1346,6 +1367,13 @@ mod tests {
         let value = response_json(response).await?;
         assert_eq!(value["app_id"], "commit");
         assert_eq!(value["accounts_url"], "http://localhost:9590");
+        assert_eq!(value["accounts_backend_url"], "http://127.0.0.1:9589");
+        assert_eq!(value["authorize_url"], "http://localhost:9590/authorize");
+        assert_eq!(value["token_url"], "http://127.0.0.1:9589/v1/oauth/token");
+        assert_eq!(
+            value["device_authorization_url"],
+            "http://127.0.0.1:9589/v1/device/authorize"
+        );
         assert!(
             value["scopes"]
                 .as_array()

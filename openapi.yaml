@@ -7,7 +7,7 @@ info:
     name: Proprietary
     identifier: LicenseRef-Proprietary
 servers:
-- url: https://api.commit.teamofsilicons.com/api/v1
+- url: https://backend.commit.teamofsilicons.com/api/v1
 security:
 - bearerAuth: []
 - proofAuth: []
@@ -798,7 +798,7 @@ paths:
         default: {$ref: '#/components/responses/Error'}
   /webhook/:
     servers:
-      - url: https://api.commit.teamofsilicons.com
+      - url: https://backend.commit.teamofsilicons.com
     post:
       tags: [Accounts]
       summary: Receive a Silicon Accounts account event
@@ -3674,10 +3674,11 @@ components:
           default: false
     AccountsMetadata:
       type: object
-      required: [app_id, accounts_url, authorize_url, token_url, device_authorization_url, scopes, credentials]
+      required: [app_id, accounts_url, accounts_backend_url, authorize_url, token_url, device_authorization_url, scopes, credentials]
       properties:
         app_id: {type: string, description: Commit's app id at Silicon Accounts.}
-        accounts_url: {type: string, format: uri, description: The Silicon Accounts URL access tokens are issued by.}
+        accounts_url: {type: string, format: uri, description: 'Silicon Accounts'' pages, where a Carbon signs in.'}
+        accounts_backend_url: {type: string, format: uri, description: 'Silicon Accounts'' backend, for sign-in and token calls.'}
         authorize_url: {type: string, format: uri}
         token_url: {type: string, format: uri}
         device_authorization_url: {type: string, format: uri}

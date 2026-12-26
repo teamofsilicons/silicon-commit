@@ -272,8 +272,9 @@ fn test_router(
     collaboration: bool,
 ) -> anyhow::Result<Router> {
     let settings = AccountsSettings {
-        issuer: ISSUER.to_owned(),
-        api_url: accounts.server.uri().parse()?,
+        issuer: Some(ISSUER.to_owned()),
+        pages_url: None,
+        backend_url: accounts.server.uri().parse()?,
         app_id: "commit".to_owned(),
         app_secret: Some(SecretString::from(APP_SECRET)),
         webhook_secret: webhook.then(|| SecretString::from(WEBHOOK_SECRET)),
@@ -319,7 +320,7 @@ fn test_router(
         "http://127.0.0.1:4141/api/v1".parse()?,
     )
     .with_webhook_secret(settings.webhook_secret.clone())
-    .with_accounts("commit", ISSUER);
+    .with_accounts("commit", ISSUER, accounts.server.uri());
     let state = if collaboration {
         state.with_collaboration_origins(&accounts.server.uri(), &accounts.server.uri())?
     } else {

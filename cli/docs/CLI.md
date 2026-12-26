@@ -36,7 +36,9 @@ never printed or logged. When Silicon Accounts refuses it, the error names the r
 ```json
 {"authenticated":true,"uuid":"zQo","id":"c:ada","kind":"carbon","display_name":"Ada",
  "expires_at":"2026-10-10T08:30:00Z","refresh_expires_at":"2029-03-25T02:33:57Z","verified":true,
- "profile":"default","api_url":"https://api.commit.teamofsilicons.com","accounts_url":"https://accounts.teamofsilicons.com"}
+ "profile":"default","api_url":"https://backend.commit.teamofsilicons.com",
+ "accounts_url":"https://accounts.teamofsilicons.com",
+ "accounts_backend_url":"https://backend.accounts.teamofsilicons.com"}
 ```
 
 Signed out it prints `{"authenticated":false}`, with a `reason` when a session exists but cannot be used
@@ -44,8 +46,8 @@ Signed out it prints `{"authenticated":false}`, with a `reason` when a session e
 without, it exits 1 when nobody is signed in. `--offline` reads only the saved file (`verified: false`). When the
 API cannot be reached, the saved session is reported with `verified: false` and a `warning`.
 
-`commit accounts --json` works signed out and offline: Commit's app id (`commit`), the Silicon Accounts URL, the
-API URL, the CLI version and how to sign in.
+`commit accounts --json` works signed out and offline: Commit's app id (`commit`), the Silicon Accounts pages
+(`accounts_url`) and backend, Commit's backend (`api_url`), the CLI version and how to sign in.
 
 `commit logout` ends the sign-in at Silicon Accounts, then deletes the saved session. If Silicon Accounts cannot be
 reached, the session is kept so you can retry; `commit logout --force` deletes it anyway (the sign-in then stays
@@ -72,16 +74,27 @@ commit --profile scout logout
 
 | Setting | Default |
 | --- | --- |
-| `--api-url` / `COMMIT_API_URL` | the saved session's, else `https://api.commit.teamofsilicons.com` |
-| `--accounts-url` / `ACCOUNTS_URL` | the saved session's, else `https://accounts.teamofsilicons.com` |
+| `--backend-url` / `SILICON_COMMIT_BACKEND_URL` | `commit config backend-url`, else the saved session's, else `https://backend.commit.teamofsilicons.com` |
+| `--accounts-backend-url` / `SILICON_ACCOUNTS_BACKEND_URL` | `commit config accounts-backend-url`, else the saved session's, else `https://backend.accounts.teamofsilicons.com` |
 | `--token` / `COMMIT_ACCESS_TOKEN` | a Silicon Accounts access token issued to `commit`, used as is (never saved or refreshed) |
 
-A saved session is only ever sent to the servers it was made for: asking for another API or Silicon Accounts URL
+A flag wins over the environment, and the environment over a saved setting. To use a Silicon Accounts you run yourself,
+set only its backend address:
+
+```sh
+commit config accounts-backend-url https://backend.accounts.example.com
+commit login
+```
+
+`commit config accounts-backend-url --unset` goes back to the default. Settings are kept in `settings.json` beside the
+session and apply to every profile.
+
+A saved session is only ever sent to the servers it was made for: asking for another Commit or Silicon Accounts backend
 fails with `signed_in_elsewhere` until you sign in there. Plain `http://` URLs are accepted only for this machine
 (`localhost`, `127.0.0.1`), which is what a local Silicon Accounts stack uses:
 
 ```sh
-ACCOUNTS_URL=http://localhost:9590 COMMIT_API_URL=http://127.0.0.1:4141 commit login
+commit --accounts-backend-url http://127.0.0.1:9589 --backend-url http://127.0.0.1:4141 login
 ```
 
 `commit config home DIRECTORY` keeps the state in `DIRECTORY/.commit` (the choice is remembered in the default
@@ -89,7 +102,8 @@ location); `commit config show` prints the configuration without secrets. Commit
 (`commit config telemetry` is still accepted and does nothing). `commit login --no-save` prints the tokens instead
 of saving them; treat that output as a secret.
 
-Sessions from the previous sign-in system cannot be used: `commit login status` reports `legacy_session`, commands
+Sessions saved by an earlier version, before the last change of sign-in system or addresses, cannot be used:
+`commit login status` reports `legacy_session`, commands
 ask you to sign in again, and `commit logout` deletes the old file.
 
 ## Write and retry

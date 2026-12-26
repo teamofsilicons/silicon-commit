@@ -13,7 +13,7 @@ import type { StoredSession } from "../lib/server/session";
 import { applyTestEnv, json, mockFetch, tokenBody, TEST_ENV } from "./env";
 
 const account = { uuid: "nln", kind: "carbon" as const, id: "c:ada", display_name: "Ada", pfp_url: null, custodian: null };
-const session = (): StoredSession => ({ v: 1, at: "old", rt: "sar_old", ae: Date.now() - 1, re: Date.now() + 86400000, scope: "profile", acct: account });
+const session = (): StoredSession => ({ v: 1, ab: "http://127.0.0.1:9589", at: "old", rt: "sar_old", ae: Date.now() - 1, re: Date.now() + 86400000, scope: "profile", acct: account });
 let restore = () => {};
 beforeEach(() => applyTestEnv());
 afterEach(() => restore());
@@ -112,7 +112,7 @@ test("independent Node processes recover a committed rotation after a lost HTTP 
   const run = () => new Promise<{ ok: boolean; session?: StoredSession }>((resolve, reject) => {
     const script = `import { refreshSession } from './lib/server/tokens.ts'; const result = await refreshSession(${JSON.stringify(input)}, {}); console.log(JSON.stringify(result));`;
     const child = spawn(process.execPath, ["--import", "tsx", "--input-type=module", "-e", script], {
-      cwd: process.cwd(), env: { ...process.env, ...TEST_ENV, ACCOUNTS_API_URL: `http://127.0.0.1:${address.port}`, REFRESH_STATE_TABLE: "", REFRESH_STATE_PATH: join(dir, "state.sqlite") }, stdio: ["ignore", "pipe", "pipe"],
+      cwd: process.cwd(), env: { ...process.env, ...TEST_ENV, SILICON_ACCOUNTS_BACKEND_URL: `http://127.0.0.1:${address.port}`, REFRESH_STATE_TABLE: "", REFRESH_STATE_PATH: join(dir, "state.sqlite") }, stdio: ["ignore", "pipe", "pipe"],
     });
     let output = ""; let errors = "";
     child.stdout.on("data", b => { output += b; });

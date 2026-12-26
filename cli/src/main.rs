@@ -5,26 +5,30 @@ mod docs;
 mod login;
 mod output;
 mod session;
+mod settings;
 mod state;
 
 use clap::{Args, Parser, Subcommand};
+use silicon_commit_client::endpoints;
 use std::path::PathBuf;
 
 pub use output::CliError;
 
-const ROOT_HELP: &str = "\
+fn root_help() -> String {
+    format!(
+        "\
 Sign in (once per profile; the session is saved and refreshed for you):
   commit login                        Carbon: approve a code on the account site
   silicon-accounts login --app commit -q | commit login --slt-stdin
                                       Silicon: exchange a short-lived token
-  commit login status --json          who is signed in ({\"authenticated\":false} if nobody)
-  commit accounts --json              app id, Silicon Accounts URL and API URL
+  commit login status --json          who is signed in ({{\"authenticated\":false}} if nobody)
+  commit accounts --json              app id, Silicon Accounts and backend addresses
 
 Everyday work:
   commit todos list --view assigned_to_me
-  commit todos create --data '{\"title\":\"Review the release\",\"assigned_to\":\"si:builder\"}'
-  commit todos update TODO --data '{\"status\":\"completed\"}'
-  commit projects create --data '{\"name\":\"Release\",\"description\":\"Ship version two\"}'
+  commit todos create --data '{{\"title\":\"Review the release\",\"assigned_to\":\"si:builder\"}}'
+  commit todos update TODO --data '{{\"status\":\"completed\"}}'
+  commit projects create --data '{{\"name\":\"Release\",\"description\":\"Ship version two\"}}'
   commit projects tasks PROJECT
 
 Accounts are named by c:/si: id (or account uuid). A Silicon takes work only from its
@@ -35,10 +39,14 @@ request ID and a hint, and exit 1. Writes take --data '<json>' or --data @FILE; 
 --idempotency-key when you retry the same write.
 
 State lives in $SILICON_HOME/.commit (or ~/.commit); change it with `commit config home`.
-Guides: commit docs start, commit <command> --help, https://docs.commit.teamofsilicons.com
+Use another Commit or Silicon Accounts: commit config --help.
+Guides: commit docs start, commit <command> --help, {}
 Source: https://github.com/teamofsilicons/silicon-commit
 Rust client: https://crates.io/crates/silicon-commit-client
-Report a bug: commit report \"what happened\" [--pr <link to your fix>]";
+Report a bug: commit report \"what happened\" [--pr <link to your fix>]",
+        endpoints::docs_url()
+    )
+}
 
 #[derive(Parser, Clone)]
 #[command(
@@ -49,16 +57,28 @@ Report a bug: commit report \"what happened\" [--pr <link to your fix>]";
     long_about = "Silicon Commit keeps todos and collaborative projects for Carbons and Silicons. \
 Everything the website does, this CLI does: sign in, assign and track todos, run projects \
 with tasks, a diary, blockers and updates, and choose how you are notified.",
-    after_help = ROOT_HELP,
+    after_help = root_help(),
     max_term_width = 100
 )]
 pub struct Root {
-    /// Commit API origin [default: the saved session's, else https://api.commit.teamofsilicons.com]
-    #[arg(long, global = true, env = "COMMIT_API_URL", value_name = "URL")]
-    pub api_url: Option<String>,
-    /// Silicon Accounts origin used to sign in [default: the saved session's, else https://accounts.teamofsilicons.com]
-    #[arg(long, global = true, env = "ACCOUNTS_URL", value_name = "URL")]
-    pub accounts_url: Option<String>,
+    /// Commit's backend
+    #[arg(
+        long,
+        global = true,
+        env = endpoints::COMMIT_BACKEND_ENV,
+        value_name = "URL",
+        help = format!("Commit's backend [default: `commit config backend-url`, else the saved session's, else {}]", endpoints::COMMIT_BACKEND_URL)
+    )]
+    pub backend_url: Option<String>,
+    /// Silicon Accounts' backend
+    #[arg(
+        long,
+        global = true,
+        env = endpoints::ACCOUNTS_BACKEND_ENV,
+        value_name = "URL",
+        help = format!("Silicon Accounts' backend, used to sign in [default: `commit config accounts-backend-url`, else the saved session's, else {}]", endpoints::ACCOUNTS_BACKEND_URL)
+    )]
+    pub accounts_backend_url: Option<String>,
     /// Use this Silicon Accounts access token (issued to commit) instead of the saved session; never saved or refreshed
     #[arg(
         long,
@@ -91,9 +111,9 @@ pub enum Command {
         after_help = "Examples:\n  commit logout\n  commit --profile work logout --json\n  commit logout --force      # Silicon Accounts unreachable: delete the local session anyway"
     )]
     Logout(LogoutArgs),
-    /// Show how to sign in to Commit: app id, Silicon Accounts URL, API URL (works signed out)
+    /// Show how to sign in to Commit: app id, Silicon Accounts and backend addresses (works signed out)
     #[command(
-        after_help = "Prints the same object with or without --json and always exits 0, so tools can\ndiscover Commit before anyone signs in:\n  commit accounts --json\n  {\"app_id\":\"commit\",\"accounts_url\":\"https://accounts.teamofsilicons.com\",\"api_url\":\"https://api.commit.teamofsilicons.com\",\"version\":\"…\",…}"
+        after_help = format!("Prints the same object with or without --json and always exits 0, so tools can\ndiscover Commit before anyone signs in:\n  commit accounts --json\n  {{\"app_id\":\"commit\",\"accounts_url\":\"{}\",\"accounts_backend_url\":\"{}\",\"api_url\":\"{}\",…}}", endpoints::ACCOUNTS_URL, endpoints::ACCOUNTS_BACKEND_URL, endpoints::COMMIT_BACKEND_URL)
     )]
     Accounts(JsonFlag),
     /// Deprecated name of `accounts`; kept one release for older Silicon runtimes
@@ -450,6 +470,18 @@ pub enum ConfigCommand {
         after_help = "LOCATION must be an existing directory. The choice is remembered in\n$SILICON_HOME/.commit/home_dir (or ~/.commit/home_dir)."
     )]
     Home { location: PathBuf },
+    /// Save the Commit backend to use; without a URL, print the saved one
+    #[command(
+        name = "backend-url",
+        after_help = "Used by every profile unless --backend-url or SILICON_COMMIT_BACKEND_URL says otherwise.\nSign in again after changing it.\n\nExamples:\n  commit config backend-url https://backend.commit.example.com\n  commit config backend-url --unset"
+    )]
+    BackendUrl(SavedAddress),
+    /// Save the Silicon Accounts backend to sign in with; without a URL, print the saved one
+    #[command(
+        name = "accounts-backend-url",
+        after_help = "For a Silicon Accounts you run yourself; its other addresses are read from this one.\nUsed by every profile unless --accounts-backend-url or SILICON_ACCOUNTS_BACKEND_URL says\notherwise. Sign in again after changing it: a sign-in is only ever sent to the Silicon\nAccounts that issued it.\n\nExamples:\n  commit config accounts-backend-url https://backend.accounts.example.com\n  commit config accounts-backend-url --unset"
+    )]
+    AccountsBackendUrl(SavedAddress),
     /// Show the local configuration (no secrets)
     Show,
     /// Does nothing: telemetry was removed. Kept so existing scripts keep working.
@@ -458,6 +490,16 @@ pub enum ConfigCommand {
         #[arg(value_parser = ["on", "off"])]
         value: String,
     },
+}
+
+#[derive(Args, Clone)]
+pub struct SavedAddress {
+    /// The address: https, or http for this machine only
+    #[arg(value_name = "URL", conflicts_with = "unset")]
+    pub url: Option<String>,
+    /// Forget the saved address
+    #[arg(long)]
+    pub unset: bool,
 }
 
 #[tokio::main]
@@ -511,8 +553,51 @@ async fn run(root: Root) -> Result<u8, CliError> {
     }
 }
 
+/// Changes or prints one saved address. `check` refuses one that could not be used.
+fn saved_address(
+    name: &str,
+    given: &SavedAddress,
+    field: fn(&mut settings::Settings) -> &mut Option<String>,
+    check: fn(&str) -> Result<(), CliError>,
+) -> Result<(), CliError> {
+    let mut saved = settings::load()?;
+    let current = field(&mut saved);
+    if given.unset {
+        *current = None;
+    } else if let Some(url) = &given.url {
+        let url = endpoints::plain(url);
+        check(url)?;
+        *current = Some(url.to_owned());
+    } else {
+        match current {
+            Some(url) => println!("{url}"),
+            None => println!("{name} is not saved; the default is used."),
+        }
+        return Ok(());
+    }
+    let done = current.clone();
+    settings::save(&saved)?;
+    match done {
+        Some(url) => println!("{name} saved: {url}"),
+        None => println!("{name} is no longer saved; the default is used."),
+    }
+    Ok(())
+}
+
 fn config(command: &ConfigCommand) -> Result<(), CliError> {
     match command {
+        ConfigCommand::BackendUrl(given) => saved_address(
+            "backend-url",
+            given,
+            |s| &mut s.backend_url,
+            |url| api::client(url, None).map(|_| ()),
+        )?,
+        ConfigCommand::AccountsBackendUrl(given) => saved_address(
+            "accounts-backend-url",
+            given,
+            |s| &mut s.accounts_backend_url,
+            |url| session::accounts_auth(url).map(|_| ()),
+        )?,
         ConfigCommand::Home { location } => {
             let home = state::set_home(location)?;
             println!("Commit home directory set to {}", home.display());
@@ -527,6 +612,7 @@ fn config(command: &ConfigCommand) -> Result<(), CliError> {
                 }
                 _ => None,
             };
+            let addresses = settings::load()?;
             output::print_json(&serde_json::json!({
                 "home": state::home(),
                 "state_dir": state::directory(),
@@ -534,8 +620,12 @@ fn config(command: &ConfigCommand) -> Result<(), CliError> {
                 "session_file": session::path(),
                 "signed_in": saved.is_some(),
                 "api_url": saved.as_ref().map(|s| s.0.clone()),
-                "accounts_url": saved.as_ref().map(|s| s.1.clone()),
-                "docs": docs::DOCS_URL,
+                "accounts_url": saved.as_ref().map(|s| login::accounts_name(&s.1)),
+                "accounts_backend_url": saved.as_ref().map(|s| s.1.clone()),
+                "settings_file": settings::path(),
+                "saved_backend_url": addresses.backend_url,
+                "saved_accounts_backend_url": addresses.accounts_backend_url,
+                "docs": endpoints::docs_url(),
                 "repository": docs::REPOSITORY_URL,
             }));
         }
@@ -601,7 +691,7 @@ mod tests {
         let root = parse(&[
             "todos",
             "list",
-            "--api-url",
+            "--backend-url",
             "http://127.0.0.1:4141",
             "--profile",
             "work",
@@ -609,7 +699,7 @@ mod tests {
             "5",
         ])
         .unwrap();
-        assert_eq!(root.api_url.as_deref(), Some("http://127.0.0.1:4141"));
+        assert_eq!(root.backend_url.as_deref(), Some("http://127.0.0.1:4141"));
         assert_eq!(root.profile, "work");
         assert!(parse(&["--profile", "Work", "me"]).is_err());
         assert!(parse(&["--profile", "../x", "me"]).is_err());
