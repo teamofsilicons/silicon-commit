@@ -1,11 +1,13 @@
 # syntax=docker/dockerfile:1.7
 
-FROM rust:1.98.0-bookworm AS builder
+# Stays on Debian 12: we do not know the system of today's server, and a program built on 13 may not start there.
+# There is no image with Rust 1.101 yet, so rustup takes the version that rust-toolchain.toml names.
+FROM rust:1.100.1-bookworm AS builder
 WORKDIR /workspace
 ARG GIT_COMMIT_SHA=unknown
 ENV GIT_COMMIT_SHA=${GIT_COMMIT_SHA}
 
-COPY Cargo.toml Cargo.lock ./
+COPY Cargo.toml Cargo.lock rust-toolchain.toml ./
 COPY openapi.yaml ./openapi.yaml
 COPY docs/INTERFACES.md ./docs/INTERFACES.md
 COPY migrations ./migrations

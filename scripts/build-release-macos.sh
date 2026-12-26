@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Cross-build the six release targets on macOS and pack one Silicon Apps archive per target.
 #
-# Needs Rust 1.98 with the six targets, cargo-zigbuild 0.23.4 with Zig 0.15.2 (Linux, glibc 2.28), cargo-xwin and
+# Needs Rust 1.101 with the six targets, cargo-zigbuild 0.23.4 with Zig 0.15.2 (Linux, glibc 2.28), cargo-xwin and
 # LLVM (clang-cl, llvm-lib, lld-link) for Windows, Python 3.11+ and silicon-apps 0.2. The macOS archives get the
 # discovery commands run here; Linux and Windows archives are checked by the release workflow on their own runners
 # and by the Silicon Apps validation worker at upload. Writes dist/apps/; publishes nothing.

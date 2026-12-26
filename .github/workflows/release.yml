@@ -29,8 +29,8 @@ jobs:
     outputs:
       version: ${{ steps.version.outputs.version }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
         with:
           python-version: '3.12'
       - name: Read the version every manifest agrees on (a tag must be exactly v<version>)
@@ -87,15 +87,15 @@ jobs:
       BINARY: target/${{ matrix.triple }}/release/${{ matrix.executable }}
       VERSION: ${{ needs.version.outputs.version }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@master
         with:
-          toolchain: 1.98.0
+          toolchain: 1.101.0
           targets: ${{ matrix.triple }}
       - uses: Swatinem/rust-cache@v2
         with:
           key: ${{ matrix.target }}
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         with:
           python-version: '3.12'
       - name: Install pinned Linux baseline toolchain
@@ -133,7 +133,7 @@ jobs:
         run: |
           mkdir -p "out/${{ matrix.target }}"
           cp "$BINARY" discovery.json "out/${{ matrix.target }}/"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: commit-cli-${{ matrix.target }}
           path: out/${{ matrix.target }}/
@@ -147,16 +147,16 @@ jobs:
     env:
       VERSION: ${{ needs.version.outputs.version }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@master
         with:
-          toolchain: 1.98.0
-      - uses: actions/setup-python@v5
+          toolchain: 1.101.0
+      - uses: actions/setup-python@v7
         with:
           python-version: '3.12'
       - name: Install the Silicon Apps packer
         run: cargo install --locked silicon-apps-cli --version "$SILICON_APPS_CLI_VERSION"
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           pattern: commit-cli-*
           path: artifacts
@@ -171,7 +171,7 @@ jobs:
           # shellcheck disable=SC2086 # one word per target
           python scripts/package_apps.py checksums dist/apps --version "$VERSION" --expect $RELEASE_TARGETS
           git rev-parse HEAD > dist/apps/SOURCE_REVISION
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: commit-silicon-apps-release
           path: dist/apps/

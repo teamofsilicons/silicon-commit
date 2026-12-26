@@ -65,7 +65,7 @@ unbounded request fan-out or leave claimed events waiting behind a local queue.
 
 ## Local development
 
-Requirements are Rust 1.98 and PostgreSQL 16 or newer.
+Requirements are Rust 1.98 or newer (we build with 1.101) and PostgreSQL 16 or newer.
 
 ```sh
 docker compose up -d postgres

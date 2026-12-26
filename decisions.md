@@ -225,7 +225,7 @@ request bodies.
 
 **Status:** Accepted
 
-The service uses Rust 2024 on pinned stable 1.98, forbids unsafe code, denies
+The service uses Rust 2024 on pinned stable 1.101, forbids unsafe code, denies
 panic-oriented shortcuts and debug macros, applies strict Clippy/rustfmt, and
 checks dependency licenses/advisories. Axum/Tokio/Tower provide bounded bodies,
 timeouts, concurrency, sensitive-header handling, structured tracing, health,
