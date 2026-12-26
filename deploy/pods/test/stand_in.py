@@ -1,5 +1,5 @@
-"""Stand-in for everything Commit calls, for deploy/pods/two-copies.sh only: Silicon Accounts, Silicon Organizations,
-Postmark and a Silicon's webhook. Everything in it is made up, and it is never part of the image.
+"""Stand-in for everything Commit calls, for the tests in deploy/pods/ only: Silicon Accounts, Silicon Organizations,
+Silicon Contacts, Postmark and a Silicon's webhook. Everything in it is made up, and it is never part of the image.
 
 `python3 stand_in.py` makes the certificates and the signing key, then serves https://*.test on port 443.
 """
@@ -11,6 +11,7 @@ import ssl
 import subprocess
 import threading
 import time
+import urllib.parse
 import uuid
 
 SHARED = pathlib.Path("/shared")  # a volume: the copies read the certificates from it
@@ -27,7 +28,11 @@ def account(name, kind="carbon", custodian=None):
 
 ADA, BEA, CLEO, DORA, ELI = (account(name) for name in ("ada", "bea", "cleo", "dora", "eli"))
 SCOUT = account("scout", "silicon", ADA)
-ACCOUNTS = [ADA, BEA, CLEO, DORA, ELI, SCOUT]
+# For the test of every call: Fay owns everything, Gus works with her, Hal is a stranger, Jun gets a new id.
+FAY, GUS, HAL, JUN = (account(name) for name in ("fay", "gus", "hal", "jun"))
+ROBO = account("robo", "silicon", FAY)
+ACCOUNTS = [ADA, BEA, CLEO, DORA, ELI, SCOUT, FAY, GUS, HAL, JUN, ROBO]
+PHOTO = str(uuid.uuid5(uuid.NAMESPACE_DNS, "photo.test"))
 
 
 def openssl(*arguments, **options):
@@ -64,6 +69,8 @@ def token(who, issued_ago=60):
 
 
 def subject(headers):
+    if headers["authorization"].startswith("Proof sap_"):
+        return next(who for who in ACCOUNTS if who["uuid"] in headers["authorization"])
     payload = headers["authorization"].split(".")[1]
     uid = json.loads(base64.urlsafe_b64decode(payload + "=" * (-len(payload) % 4)))["sub"]
     return next(who for who in ACCOUNTS if who["uuid"] == uid)
@@ -72,6 +79,32 @@ def subject(headers):
 CALLS = []  # what was sent to Postmark and to the Silicon's webhook: kind, key, sender's address
 DELAY = {"email": 0.1, "webhook": 0.2}
 LOCK = threading.Lock()
+CONTACTS = {}  # Silicon Contacts: what each account saved about others
+
+
+def profile(who):
+    return {**who, "display_name": who["id"], "pfp_url": "", "status": "active"}
+
+
+def contacts(headers, method, path, query, body):
+    saved = CONTACTS.setdefault(subject(headers)["uuid"], {})
+    if path == "/v1/me":
+        return profile(subject(headers))
+    if path == "/v1/relationships":
+        return {"items": [{"uuid": uid, "blocked": False} for uid in saved]}
+    if path == "/v1/lookup":
+        return next((profile(who) for who in ACCOUNTS if query["q"][0] in (who["uuid"], who["id"])), None)
+    if path == "/v1/contacts" and method == "POST":
+        contact = json.loads(body)
+        who = next(who for who in ACCOUNTS if who["uuid"] == contact["id"])
+        saved[who["uuid"]] = {**contact, "uuid": who["uuid"], "account": profile(who), "photo_id": PHOTO, "blocked": False}
+        return saved[who["uuid"]]
+    if path == "/v1/contacts":
+        offset = int(query.get("offset", ["0"])[0])
+        return {"items": list(saved.values())[offset:], "total": len(saved)}
+    if path.startswith("/v1/photos/"):
+        return {"picture": path}
+    return saved.get(path.removeprefix("/v1/contacts/"))
 
 
 class StandIn(http.server.BaseHTTPRequestHandler):
@@ -88,7 +121,12 @@ class StandIn(http.server.BaseHTTPRequestHandler):
 
     def answer(self):
         body = self.rfile.read(int(self.headers.get("content-length") or 0))
-        reply = self.reply(self.headers["host"].split(":")[0], self.path, body)
+        address = urllib.parse.urlsplit(self.path)
+        host = self.headers["host"].split(":")[0]
+        if host == "contacts.test":
+            reply = contacts(self.headers, self.command, address.path, urllib.parse.parse_qs(address.query), body)
+        else:
+            reply = self.reply(host, urllib.parse.unquote(address.path), body)
         data = json.dumps(reply or {"error": {"code": "account_not_found", "message": "Unknown."}}).encode()
         self.send_response(200 if reply else 404)
         self.send_header("content-type", "application/json")
@@ -125,9 +163,15 @@ class StandIn(http.server.BaseHTTPRequestHandler):
         # It never says that a sign-in ended: a copy has to know that from Accounts' webhook alone.
         if path == "/v1/oauth/introspect":
             return {"active": True, "client_id": "commit", "token_type": "access_token"}
+        expires = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() + 300))
+        if path == "/v1/proofs/user-verification":
+            token_of = {"authorization": "Bearer " + json.loads(body)["subject_token"]}
+            return {"proof_id": "prf_contacts", "kind": "user_verification", "expires_at": expires,
+                    "proof_token": "sap_" + subject(token_of)["uuid"]}
         if path == "/v1/proofs/verify":
-            who = next(who for who in ACCOUNTS if "sap_" + who["uuid"] in body.decode())
-            expires = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() + 300))
+            who = next((who for who in ACCOUNTS if "sap_" + who["uuid"] in body.decode()), None)
+            if not who:
+                return {"valid": False, "expires_at": None}
             return {"valid": True, "proof_id": "prf_" + who["uuid"], "kind": "user_verification", "expires_at": expires,
                     "issuing_app": {"app_id": "interface", "name": "interface"},
                     "receiving_app": {"app_id": "commit", "name": "commit"},
@@ -139,8 +183,8 @@ class StandIn(http.server.BaseHTTPRequestHandler):
                 view |= {"email": who["id"][2:] + "@example.test", "email_verified": True}
             return view
         for who in ACCOUNTS:
-            if path.replace("%3A", ":") in ("/v1/accounts/" + who["uuid"], "/v1/accounts/by-id/" + who["id"]):
-                return {**who, "display_name": who["id"], "pfp_url": "", "status": "active"}
+            if path in ("/v1/accounts/" + who["uuid"], "/v1/accounts/by-id/" + who["id"]):
+                return profile(who)
         return None
 
 

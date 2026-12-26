@@ -7,7 +7,6 @@
 . "$(dirname "$0")/test/stack.sh"
 
 check() { tools two_copies.py "$1"; }
-ready() { wait_for "$1" docker exec commit-pods-tools python3 -c "import urllib.request as u; u.urlopen('http://commit-pods-$1:8080/readyz')"; }
 stopped_well() { [ "$(docker inspect -f '{{.State.ExitCode}} {{.State.OOMKilled}}' "commit-pods-$1")" = "0 false" ]; }
 rights() { sql -d "$1" -v api_role=commit_api -v worker_role=commit_worker <"$repo/tests/postgres_runtime_grants.sql" >/dev/null; }
 
@@ -24,7 +23,7 @@ echo "   tables with row rules: $(sql -d commit -c 'SELECT count(*) FROM pg_clas
 
 say "two API copies and two workers start, with a read-only disk and without the owner's address"
 start api-1 serve; start api-2 serve; start worker-1 worker; start worker-2 worker
-for name in api-1 api-2 worker-1 worker-2; do ready "$name"; done
+ready api-1 api-2 worker-1 worker-2
 check health
 [ "$(docker exec commit-pods-db psql -X -A -t -U postgres -c "SELECT string_agg(DISTINCT usename, ' ' ORDER BY usename) FROM pg_stat_activity WHERE datname = 'commit'")" = "commit_api commit_worker" ]
 
@@ -61,12 +60,12 @@ stopped_well api-1
 [ "$most" -le 5 ]
 
 say "logs: only JSON lines, no errors, no sign-ins"
-for name in api-1 api-2 worker-1 worker-2; do docker logs "commit-pods-$name" 2>&1; done | docker exec -i commit-pods-tools python3 /test/logs.py
+check_logs api-1 api-2 worker-1 worker-2
 
 say "5. everything starts again with nothing kept"
 docker rm -f commit-pods-api-1 commit-pods-api-2 commit-pods-worker-1 commit-pods-worker-2 >/dev/null
 start api-1 serve; start api-2 serve; start worker-1 worker; start worker-2 worker
-for name in api-1 api-2 worker-1 worker-2; do ready "$name"; done
+ready api-1 api-2 worker-1 worker-2
 check kept
 
 say "a database copied without owners and rights: migrate gives both users what they need"

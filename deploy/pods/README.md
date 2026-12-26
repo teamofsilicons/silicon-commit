@@ -12,7 +12,9 @@ live yet; today's server is described in [`../shared-host/`](../shared-host/READ
 | [`../pod.yaml`](../pod.yaml) | What the infrastructure has to give Commit: commands, settings, secrets, database users, size |
 | [`../../Dockerfile`](../../Dockerfile) | The image. It holds one program, `/server`, and nothing else |
 | `two-copies.sh` | Proves that two copies work together |
-| `test/` | Only for that test: a stand-in for our other services and Postmark, and the checks. Never part of the image |
+| `every-call.sh` | Makes every API call at least once, the way it should be and in the ways it must be refused |
+| `measure.sh` | Memory, processor time and database statements of one copy with nothing to do |
+| `test/` | Only for these three: a stand-in for our other services and Postmark, and the checks. Never part of the image |
 
 ## How it works
 
@@ -43,8 +45,13 @@ It builds the image, starts a database, `migrate`, two API copies and two worker
 4. Copy 1 is stopped in the middle of requests, and none of them fails.
 5. All copies start again with nothing kept, and everything is still there.
 
-It also checks the rights of the database users, on an empty database and on one copied without owners and rights. All
-its containers start with `commit-pods-`, it opens no port, and it removes everything at the end. To test an image you
+It also checks the rights of the database users, on an empty database and on one copied without owners and rights.
+
+`every-call.sh` starts the same things and then makes every call that [`openapi.yaml`](../../openapi.yaml) lists: the
+normal case, without a sign-in, with somebody else's sign-in and with wrong input. A call without a case, or one that
+the router has and `openapi.yaml` does not, makes it fail. Its cases are in `test/every_call.py`.
+
+All containers start with `commit-pods-`, no port is opened, and everything is removed at the end. To test an image you
 already have: `IMAGE=name deploy/pods/two-copies.sh`.
 
 ## Settings

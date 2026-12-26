@@ -1,4 +1,5 @@
-# Everything Commit needs around it, in throwaway containers. Sourced by ../two-copies.sh, never run on its own.
+# Everything Commit needs around it, in throwaway containers. Sourced by the scripts next to this folder,
+# never run on its own.
 #
 # Every name starts with commit-pods-, no port is opened on this computer, and everything is removed at the end, also after
 # a failure. The image comes from $IMAGE, or is built first.
@@ -57,13 +58,15 @@ start_surroundings() {
     python:3.13-slim sh -c 'pip install -q --root-user-action=ignore pyyaml==6.0.3 && exec python3 /test/stand_in.py' >/dev/null
   docker cp -q "$pods/test" commit-pods-tools:/test
   docker cp -q "$repo/deploy/pod.yaml" commit-pods-tools:/test/pod.yaml
+  docker cp -q "$repo/src/api/mod.rs" commit-pods-tools:/test/router.rs
   docker start commit-pods-tools >/dev/null
   wait_for "the stand-in" docker exec commit-pods-tools test -f /shared/ready
 
   docker run -d --name commit-pods-db --network commit-pods-net --network-alias db.test -v commit-pods-shared:/shared:ro \
     -e POSTGRES_PASSWORD="$TEST_SECRET" --entrypoint sh postgres:17-alpine -c '
       install -o postgres -m 600 /shared/db.key /tmp/db.key
-      exec docker-entrypoint.sh postgres -c ssl=on -c ssl_cert_file=/shared/db.crt -c ssl_key_file=/tmp/db.key' >/dev/null
+      exec docker-entrypoint.sh postgres -c ssl=on -c ssl_cert_file=/shared/db.crt -c ssl_key_file=/tmp/db.key \
+        -c shared_preload_libraries=pg_stat_statements' >/dev/null
   wait_for "the database" docker exec commit-pods-db pg_isready -h 127.0.0.1 -U postgres
   # As the infrastructure makes it: an empty database that belongs to `commit`, and two users without any rights.
   sql -v secret="$TEST_SECRET" <<'SQL'
@@ -90,4 +93,17 @@ migrate() { pod_options migrate; docker run --rm --name commit-pods-migrate "${o
 start() { # start NAME PROGRAM [more docker options]
   pod_options "$2"
   docker run -d --name "commit-pods-$1" "${options[@]}" "${@:3}" "$IMAGE" "$2" >/dev/null
+}
+
+ready() { # ready NAME...
+  local name
+  for name in "$@"; do
+    wait_for "$name" docker exec commit-pods-tools python3 -c \
+      "import urllib.request as u; u.urlopen('http://commit-pods-$name:8080/readyz')"
+  done
+}
+
+check_logs() { # no errors, and nothing private in the logs of these copies
+  local name
+  for name in "$@"; do docker logs "commit-pods-$name" 2>&1; done | docker exec -i commit-pods-tools python3 /test/logs.py
 }
