@@ -4,8 +4,8 @@
 > [`deploy/shared-host`](../shared-host/README.md). The EC2 instance named below no longer exists, and
 > `backend.commit.teamofsilicons.com` now answers that the old service is retired.
 
-Production API: https://backend.commit.teamofsilicons.com/api/v1/ (Silicon Accounts events arrive at
-https://backend.commit.teamofsilicons.com/webhook/). Documentation: https://docs.commit.teamofsilicons.com.
+Production API: https://api.commit.teamofsilicons.com/api/v1/ (Silicon Accounts events arrive at
+https://api.commit.teamofsilicons.com/webhook/). Documentation: https://docs.commit.teamofsilicons.com.
 
 This is a standalone EC2 deployment without a load balancer. Caddy terminates
 HTTPS and forwards to the API on `127.0.0.1:8080`. API and worker run as separate

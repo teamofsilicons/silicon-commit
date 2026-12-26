@@ -125,7 +125,7 @@ database. Both are in this repository; see [`deploy/aws/README.md`](../../deploy
 5. **The web's settings on Vercel** (project `silicon-commit-frontend`, production alias
    `commit.teamofsilicons.com`). The Next.js web reads (check `web/.env.example` from the web stages for the final
    list): `APP_ID=commit`, `APP_SECRET` (= `COMMIT_APP_SECRET`, sensitive), `ACCOUNTS_URL=https://accounts.teamofsilicons.com`,
-   `APP_API_URL=https://backend.commit.teamofsilicons.com`, `SESSION_SECRET` (a new `openssl rand -base64 48`,
+   `APP_API_URL=https://api.commit.teamofsilicons.com/api`, `SESSION_SECRET` (a new `openssl rand -base64 48`,
    sensitive) and `PUBLIC_URL=https://commit.teamofsilicons.com`. Set them for Production
    (`vercel env add NAME production`, value on stdin; **run at cutover**) and point the project at the web's
    directory with the Next.js preset. Setting them changes nothing until the next production deployment. Keep the
@@ -174,15 +174,15 @@ database. Both are in this repository; see [`deploy/aws/README.md`](../../deploy
    production had one organization, so it should not. Bootstrap refuses to start without `COMMIT_APP_SECRET` and
    `COMMIT_ACCOUNTS_WEBHOOK_SECRET`.
 
-10. **Check the service** (read-only): `curl -fsS https://backend.commit.teamofsilicons.com/readyz`,
-    `curl -fsS https://backend.commit.teamofsilicons.com/api/v1/version` (0.5.0) and
-    `curl -fsS https://backend.commit.teamofsilicons.com/api/v1/accounts` (app id `commit`, the Silicon Accounts
+10. **Check the service** (read-only): `curl -fsS https://api.commit.teamofsilicons.com/readyz`,
+    `curl -fsS https://api.commit.teamofsilicons.com/api/v1/version` (0.5.0) and
+    `curl -fsS https://api.commit.teamofsilicons.com/api/v1/accounts` (app id `commit`, the Silicon Accounts
     URLs).
 
 11. **Point Silicon Accounts' events at Commit** (**run at cutover**); the URL keeps the secret from step 3:
 
     ```sh
-    silicon-accounts app webhook set https://backend.commit.teamofsilicons.com/webhook/
+    silicon-accounts app webhook set https://api.commit.teamofsilicons.com/webhook/
     silicon-accounts app webhook test
     python3 deploy/aws/host.py run "docker logs --since 5m commit-api 2>&1 | grep -c 'Silicon Accounts webhook'"
     ```

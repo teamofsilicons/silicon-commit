@@ -21,5 +21,5 @@ Also on the machine, and not in Git:
 - `/etc/commit/api.env` and `/etc/commit/worker.env`: settings and secrets, readable by root only. Never commit them.
   `COMMIT_BIND_ADDR` is `127.0.0.1:8130`.
 
-There is no written release procedure for this machine yet. `deploy/aws/bootstrap.py`, `deploy/aws/host.py` and
+Release steps for this machine: [`RELEASE.md`](RELEASE.md). `deploy/aws/bootstrap.py`, `deploy/aws/host.py` and
 `deploy/aws/deploy_docs.py` target the previous one.
