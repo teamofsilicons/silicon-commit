@@ -1,36 +1,16 @@
-# syntax=docker/dockerfile:1.7
-
-FROM rust:1.98.0-bookworm AS builder
-WORKDIR /workspace
+# The image Commit runs from as pods: one program for the API, the worker and the migrations (deploy/pod.yaml).
+# The programs for today's server come from deploy/shared-host/Dockerfile.
+FROM rust:1.98.0-bookworm AS build
+WORKDIR /src
+COPY . .
 ARG GIT_COMMIT_SHA=unknown
-ENV GIT_COMMIT_SHA=${GIT_COMMIT_SHA}
+RUN GIT_COMMIT_SHA="$GIT_COMMIT_SHA" cargo build --release --locked -p silicon-commit --bin commit-server && \
+    install -D target/release/commit-server /out/server
 
-COPY Cargo.toml Cargo.lock ./
-COPY openapi.yaml ./openapi.yaml
-COPY docs/INTERFACES.md ./docs/INTERFACES.md
-COPY migrations ./migrations
-COPY src ./src
-COPY client ./client
-COPY cli ./cli
-
-RUN --mount=type=cache,target=/usr/local/cargo/registry \
-    --mount=type=cache,target=/workspace/target \
-    cargo build --locked --release --bins && \
-    cp target/release/commit-api /tmp/commit-api && \
-    cp target/release/commit-worker /tmp/commit-worker && \
-    cp target/release/commit-migrate /tmp/commit-migrate
-
-FROM debian:bookworm-slim AS runtime
-RUN apt-get update && \
-    apt-get install --yes --no-install-recommends ca-certificates && \
-    rm -rf /var/lib/apt/lists/* && \
-    groupadd --gid 10001 commit && \
-    useradd --uid 10001 --gid commit --no-create-home --shell /usr/sbin/nologin commit
-
-COPY --from=builder /tmp/commit-api /usr/local/bin/commit-api
-COPY --from=builder /tmp/commit-worker /usr/local/bin/commit-worker
-COPY --from=builder /tmp/commit-migrate /usr/local/bin/commit-migrate
-
-USER 10001:10001
+FROM gcr.io/distroless/cc-debian12:nonroot
+COPY --from=build /out/server /server
+# The API and the worker each run in a pod of their own, so both can use the same port.
+ENV COMMIT_BIND_ADDR=0.0.0.0:8080 COMMIT_WORKER_BIND_ADDR=0.0.0.0:8080
 EXPOSE 8080
-CMD ["commit-api"]
+ENTRYPOINT ["/server"]
+CMD ["serve"]

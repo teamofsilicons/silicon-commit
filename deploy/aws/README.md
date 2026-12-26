@@ -47,7 +47,7 @@ an artifact, or build and push it yourself:
 aws ecr get-login-password --profile silicon-production --region us-east-1 |
   docker login --username AWS --password-stdin 234951665042.dkr.ecr.us-east-1.amazonaws.com
 
-docker buildx build --platform linux/arm64 --push \
+docker buildx build --file deploy/shared-host/Dockerfile --platform linux/arm64 --push \
   --build-arg GIT_COMMIT_SHA="$(git rev-parse HEAD)" \
   -t "234951665042.dkr.ecr.us-east-1.amazonaws.com/silicon-commit:$(git rev-parse --short HEAD)" .
 ```

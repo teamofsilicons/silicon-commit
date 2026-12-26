@@ -70,10 +70,15 @@ jobs:
 
   container:
     runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        # The image for pods, and the one with the programs for today's server.
+        dockerfile: [Dockerfile, deploy/shared-host/Dockerfile]
     steps:
       - uses: actions/checkout@v4
       - run: >-
           docker build
+          --file ${{ matrix.dockerfile }}
           --build-arg GIT_COMMIT_SHA="$GITHUB_SHA"
           --tag silicon-commit:ci
           .

@@ -5,17 +5,19 @@
 *.key
 *.p12
 *.pem
-target
+**/target
+**/node_modules
 *.log
 .DS_Store
-frontend/node_modules
-frontend/dist
-
-.work
-docs-site/node_modules
-docs-site/dist
 **/__pycache__
+.mig
+.work
+dist
 
-web/node_modules
-web/.next
-web/.vercel
+# Not part of the backend.
+web
+frontend
+docs-site
+tests
+deploy/*
+!deploy/postgres_runtime_grants.sql

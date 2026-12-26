@@ -42,8 +42,8 @@ for p in commit-api commit-worker commit-migrate; do docker cp commit-release:/u
 docker rm commit-release
 ```
 
-For x86-64 there is no such workflow. Build the [`Dockerfile`](../../Dockerfile) from a clean checkout of `NEW` with
-`--platform linux/amd64 --build-arg GIT_COMMIT_SHA=NEW`; without that argument the version says `unknown`.
+For x86-64 there is no such workflow. Build this folder's [`Dockerfile`](Dockerfile) from a clean checkout of `NEW` with
+`--file deploy/shared-host/Dockerfile --platform linux/amd64 --build-arg GIT_COMMIT_SHA=NEW`; without that argument the version says `unknown`.
 
 ## 3. Back up the database
 

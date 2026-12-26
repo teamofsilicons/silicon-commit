@@ -196,7 +196,7 @@ the bound or after 128 passes; reaching that safety budget is logged and the
 next interval resumes the backlog. Notification polling continues alongside
 the maintenance task. On shutdown the worker stops starting new batches and
 drains current outbox and retention jobs for up to
-`COMMIT_SHUTDOWN_TIMEOUT_SECONDS` (30 seconds by default). It then cancels any
+`COMMIT_SHUTDOWN_TIMEOUT_SECONDS` (25 seconds by default). It then cancels any
 remainder: an unfinished retention transaction rolls back, while leased outbox
 events become recoverable after their finite lease expires.
 
@@ -228,13 +228,16 @@ both traceable and deduplicatable.
 
 ## Deployment
 
-The OCI image contains all three binaries and runs as an unprivileged user.
-Override the image command with `commit-worker` or `commit-migrate` for those
-roles. Build release images with the source revision embedded in the public
-version response, for example:
+Two images can be built, both running as an unprivileged user, with the source
+revision embedded in the public version response:
+
+- `Dockerfile` is for pods: one program, `/server`, with the commands `serve`,
+  `worker` and `migrate`. See [`deploy/pods/`](deploy/pods/README.md).
+- `deploy/shared-host/Dockerfile` contains the three separate programs that run
+  on today's server. For example:
 
 ```sh
-docker build \
+docker build --file deploy/shared-host/Dockerfile \
   --build-arg GIT_COMMIT_SHA="$(git rev-parse HEAD)" \
   --tag silicon-commit:0.6.1 \
   .
@@ -242,7 +245,8 @@ docker build \
 
 Run migrations as a release step before rolling out compatible API and worker
 replicas, then apply `deploy/postgres_runtime_grants.sql` before starting the
-new runtime version. API startup never mutates the schema.
+new runtime version (`/server migrate` does both). API startup never mutates the
+schema.
 
 Production runs the programs directly, not the image: see [`deploy/`](deploy/README.md). The move to Silicon Accounts is
 recorded in the [cutover runbook](docs/migration/cutover.md).
