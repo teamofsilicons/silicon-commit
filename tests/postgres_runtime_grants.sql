@@ -213,6 +213,22 @@ SELECT NOT EXISTS (
   \quit 3
 \endif
 
+SELECT NOT EXISTS (
+           SELECT 1
+           FROM pg_catalog.pg_proc AS routine
+           JOIN pg_catalog.pg_namespace AS namespace
+             ON namespace.oid = routine.pronamespace
+           WHERE namespace.nspname IN ('commit', 'commit_private')
+             AND has_function_privilege('public', routine.oid, 'EXECUTE')
+       ) AS functions_are_not_for_everybody
+\gset
+
+\if :functions_are_not_for_everybody
+\else
+  \echo 'everybody may run a Commit function'
+  \quit 3
+\endif
+
 BEGIN;
 SET LOCAL ROLE :"api_role";
 SET LOCAL search_path TO commit, pg_catalog;

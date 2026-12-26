@@ -148,8 +148,10 @@ REVOKE ALL
             commit.notification_scope,
             commit.notification_subscription_level
     FROM :"api_role", :"worker_role";
-REVOKE ALL ON ALL FUNCTIONS IN SCHEMA commit FROM :"api_role", :"worker_role";
-REVOKE ALL ON ALL FUNCTIONS IN SCHEMA commit_private FROM :"api_role", :"worker_role";
+-- PostgreSQL lets everybody run a new function. The migrations take that away, but a database copied without its
+-- rights has it again.
+REVOKE ALL ON ALL FUNCTIONS IN SCHEMA commit FROM PUBLIC, :"api_role", :"worker_role";
+REVOKE ALL ON ALL FUNCTIONS IN SCHEMA commit_private FROM PUBLIC, :"api_role", :"worker_role";
 
 -- API: Silicon Accounts identities (accounts Commit has seen, the webhook inbox and the
 -- Silicon allow-list) and transactional product mutations. The IAM-era projections,
