@@ -146,6 +146,16 @@ impl Accounts {
     async fn start(accounts: &[&Account]) -> Self {
         let server = MockServer::start().await;
         let key = signing_key(7);
+        // The issuer comes with the keys, from what the backend says about itself.
+        Mock::given(method("GET"))
+            .and(path("/.well-known/openid-configuration"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                "issuer": ISSUER, "authorization_endpoint": format!("{ISSUER}/authorize"),
+                "token_endpoint": format!("{}/v1/oauth/token", server.uri()),
+                "jwks_uri": format!("{}/.well-known/jwks.json", server.uri()),
+            })))
+            .mount(&server)
+            .await;
         Mock::given(method("GET"))
             .and(path("/.well-known/jwks.json"))
             .respond_with(

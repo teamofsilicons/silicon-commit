@@ -13,6 +13,20 @@ The backend moves to `https://backend.commit.teamofsilicons.com`; `commit.teamof
   `commit config backend-url` and `commit config accounts-backend-url` save them. Everybody signs in again once.
 - `silicon-commit-client`: every address is a constant in `endpoints`.
 - Accounts' webhook for Commit must be registered again as `https://backend.commit.teamofsilicons.com/webhook/`.
+- Move from `silicon-accounts-client` 0.9.1 to 0.10.0, for now from its repository. Code that uses both crates directly
+  must move to the same version of it. Commit's crates cannot be published before that version is on crates.io.
+
+The backend is ready to run as pods, with more than one copy (`deploy/pods/`). For whoever runs it:
+
+- New program `commit-server` with `serve`, `worker` and `migrate`. The three separate programs stay.
+- `commit-migrate` can give the API's and the worker's database users their rights itself: name them in
+  `COMMIT_API_DATABASE_ROLE` and `COMMIT_WORKER_DATABASE_ROLE`.
+- Stopping: `/readyz` answers 503 at once, and the API still takes requests for 5 seconds
+  (`COMMIT_SHUTDOWN_DELAY_SECONDS`). Everything ends within 25 seconds, before 30.
+- One copy uses at most 5 database connections, before 16 (`COMMIT_DATABASE_MAX_CONNECTIONS`), and the worker sends 3
+  webhooks at once, before 16 (`COMMIT_WORKER_DELIVERY_CONCURRENCY`).
+- The worker can answer `/healthz` and `/readyz` (`COMMIT_WORKER_BIND_ADDR`), and `COMMIT_DATABASE_CA_PEM` holds the
+  certificates that signed the database's certificate.
 
 ## 0.6.1
 
