@@ -21,11 +21,11 @@ use silicon_commit::{
         AccountUuid, Actor, ActorType, AttachmentUrl, BlockerCreate, BlockerStatus,
         CollectionQuery, DiaryUpdate, DomainLimits, ExpectedDiaryVersion,
         ExpectedNotificationVersion, NotificationRuleInput, NotificationScope,
-        NotificationSettingsUpdate, NullablePatch, PageLimit, ProjectCompletionCreate,
+        NotificationSettingsUpdate, NullablePatch, PageLimit, Project, ProjectCompletionCreate,
         ProjectCreate, ProjectId, ProjectLocator, ProjectPatch, ProjectQuery, ProjectStatus,
-        ProjectTaskCreate, ProjectTaskId, ProjectTaskPatch, ProjectUpdateCreate, TodoCreate,
-        TodoId, TodoNoteCreate, TodoNotificationSubscriptionUpdate, TodoPatch, TodoQuery,
-        TodoStatus,
+        ProjectTask, ProjectTaskCreate, ProjectTaskId, ProjectTaskPatch, ProjectUpdateCreate,
+        TodoCreate, TodoId, TodoNoteCreate, TodoNotificationSubscriptionUpdate, TodoPatch,
+        TodoQuery, TodoStatus,
     },
     error::AppError,
     shutdown::Stopping,
@@ -1881,12 +1881,12 @@ async fn collaborative_projects_keep_private_work_history_and_claims_scoped() ->
         creator.uuid().as_str()
     );
     assert_not_found(projects.get_project(&outsider, &locator).await)?;
-    assert!(
+    assert_eq!(
         projects
             .list_projects(&outsider, ProjectQuery::default())
             .await?
-            .items
-            .is_empty()
+            .items,
+        [] as [Project; 0]
     );
     assert_not_found(projects.get_project(&worker_sibling, &locator).await)?;
     assert_eq!(projects.get_project(&invited, &locator).await?.id, id);
@@ -2019,12 +2019,12 @@ async fn collaborative_projects_keep_private_work_history_and_claims_scoped() ->
     projects
         .delete_task(&creator, &locator, parent.id, "delete-subtree")
         .await?;
-    assert!(
+    assert_eq!(
         projects
             .list_tasks(&creator, &locator, CollectionQuery::default())
             .await?
-            .items
-            .is_empty()
+            .items,
+        [] as [ProjectTask; 0]
     );
     assert_not_found(todos.get(&creator, todo_id).await)?;
     let metadata = projects.versions(&creator, &locator, None, 1).await?;

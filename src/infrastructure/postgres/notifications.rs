@@ -508,7 +508,7 @@ mod tests {
     fn absent_rules_map_to_a_null_scope_and_empty_status_array() {
         let (scope, statuses) = rule_columns(None);
         assert_eq!(scope, None);
-        assert!(statuses.is_empty());
+        assert_eq!(statuses, [] as [TodoStatus; 0]);
     }
 
     #[test]

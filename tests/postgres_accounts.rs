@@ -21,6 +21,7 @@ use silicon_commit::{
     },
     domain::{DomainLimits, ProjectId, ProjectLocator, TodoCreate, TodoId, TodoStatus},
     error::AppError,
+    infrastructure::postgres::accounts::AllowedAccount,
 };
 
 fn todos(pool: &sqlx::PgPool, directory: Arc<Directory>) -> TodoService {
@@ -231,7 +232,7 @@ async fn silicons_take_work_only_from_their_circle_and_allow_list() -> anyhow::R
     let emptied = account_service
         .disallow(&bea, &helper.actor.id, &delegate.actor.id)
         .await?;
-    assert!(emptied.allowed.is_empty());
+    assert_eq!(emptied.allowed, [] as [AllowedAccount; 0]);
     assert_denied(
         assign(&todo_service, &delegate, &helper, "Closed again").await,
         "silicon_not_reachable",

@@ -1350,7 +1350,7 @@ mod tests {
                     )
                     .await?;
                 assert_eq!(response.status(), StatusCode::METHOD_NOT_ALLOWED);
-                assert!(identity.take_calls().is_empty());
+                assert_eq!(identity.take_calls(), [] as [(String, bool); 0]);
             }
         }
         for scope in action::ALL {
@@ -1424,7 +1424,7 @@ mod tests {
         assert_eq!(response.status(), StatusCode::BAD_REQUEST);
         let body = response_json(response).await?;
         assert_eq!(body["error"]["code"], "retired_header");
-        assert!(identity.take_calls().is_empty());
+        assert_eq!(identity.take_calls(), [] as [(String, bool); 0]);
         Ok(())
     }
 

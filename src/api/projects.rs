@@ -320,22 +320,6 @@ fn body_identifier<'a>(body: &'a serde_json::Value, field: &str) -> Result<&'a s
         })
 }
 
-#[cfg(test)]
-mod tests {
-    use crate::domain::ProjectLocator;
-
-    use super::parse_locator;
-
-    #[test]
-    fn project_paths_reject_bare_slugs() {
-        assert!(parse_locator("the-project").is_err());
-        assert!(matches!(
-            parse_locator("018f268d-715a-7b72-8f0f-41f16f9af553"),
-            Ok(ProjectLocator::Id(_))
-        ));
-    }
-}
-
 /// Atomically claim an unassigned task.
 pub(crate) async fn claim_task(
     State(state): State<AppState>,
@@ -416,4 +400,20 @@ pub(crate) async fn version(
         .version(&actor, &locator, version)
         .await
         .map(Json)
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::domain::ProjectLocator;
+
+    use super::parse_locator;
+
+    #[test]
+    fn project_paths_reject_bare_slugs() {
+        assert!(parse_locator("the-project").is_err());
+        assert!(matches!(
+            parse_locator("018f268d-715a-7b72-8f0f-41f16f9af553"),
+            Ok(ProjectLocator::Id(_))
+        ));
+    }
 }
