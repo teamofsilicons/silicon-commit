@@ -13,7 +13,7 @@ live yet; today's server is described in [`../shared-host/`](../shared-host/READ
 | [`../../Dockerfile`](../../Dockerfile) | The image. It holds one program, `/server`, and nothing else |
 | `two-copies.sh` | Proves that two copies work together |
 | `every-call.sh` | Makes every API call at least once, the way it should be and in the ways it must be refused |
-| `measure.sh` | Memory, processor time and database statements of one copy with nothing to do |
+| `measure.sh` | Memory, processor time and database statements of one copy with nothing to do, and what two typical things of a page cost |
 | `test/` | Only for these three: a stand-in for our other services and Postmark, and the checks. Never part of the image |
 
 ## How it works

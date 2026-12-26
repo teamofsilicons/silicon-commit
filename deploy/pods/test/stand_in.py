@@ -4,6 +4,7 @@ Silicon Contacts, Postmark and a Silicon's webhook. Everything in it is made up,
 `python3 stand_in.py` makes the certificates and the signing key, then serves https://*.test on port 443.
 """
 import base64
+import collections
 import http.server
 import json
 import pathlib
@@ -77,7 +78,8 @@ def subject(headers):
 
 
 CALLS = []  # what was sent to Postmark and to the Silicon's webhook: kind, key, sender's address
-DELAY = {"email": 0.1, "webhook": 0.2}
+ASKED = collections.Counter()  # how often Commit asked, by host and path
+DELAY = {"email": 0.1, "webhook": 0.2, "check": 0}  # check: is this sign-in still good, and which teams is it in
 LOCK = threading.Lock()
 CONTACTS = {}  # Silicon Contacts: what each account saved about others
 
@@ -123,6 +125,8 @@ class StandIn(http.server.BaseHTTPRequestHandler):
         body = self.rfile.read(int(self.headers.get("content-length") or 0))
         address = urllib.parse.urlsplit(self.path)
         host = self.headers["host"].split(":")[0]
+        with LOCK:
+            ASKED[f"{host}{address.path}"] += 1
         if host == "contacts.test":
             reply = contacts(self.headers, self.command, address.path, urllib.parse.parse_qs(address.query), body)
         else:
@@ -142,7 +146,7 @@ class StandIn(http.server.BaseHTTPRequestHandler):
 
     def reply(self, host, path, body):
         if path == "/test/calls":
-            return {"calls": CALLS}
+            return {"calls": CALLS, "asked": ASKED}
         if path == "/test/delay":
             DELAY.update(json.loads(body))
             return DELAY
@@ -152,7 +156,7 @@ class StandIn(http.server.BaseHTTPRequestHandler):
             return self.record("webhook", self.headers["idempotency-key"])
         if host == "organizations.test":
             who = subject(self.headers)
-            time.sleep(SLOW if who is DORA else 0)
+            time.sleep(SLOW if who is DORA else DELAY["check"])
             return {"account_uuid": who["uuid"], "groups": [], "share_targets": [], "organizations": []}
         if path == "/.well-known/openid-configuration":
             return {"issuer": ISSUER, "authorization_endpoint": ISSUER + "/authorize",
@@ -162,6 +166,7 @@ class StandIn(http.server.BaseHTTPRequestHandler):
             return {"keys": [{"kty": "OKP", "crv": "Ed25519", "kid": "k1", "use": "sig", "alg": "EdDSA", "x": b64(public)}]}
         # It never says that a sign-in ended: a copy has to know that from Accounts' webhook alone.
         if path == "/v1/oauth/introspect":
+            time.sleep(DELAY["check"])
             return {"active": True, "client_id": "commit", "token_type": "access_token"}
         expires = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() + 300))
         if path == "/v1/proofs/user-verification":

@@ -1,6 +1,7 @@
 #!/bin/bash
-# Measures one API copy and one worker with nothing to do: memory, processor time and database statements a minute.
-# Each gets a quarter of a processor and 128 MB. Takes about five minutes. Needs only Docker. See README.md.
+# Measures one API copy and one worker with nothing to do: memory, processor time and database statements a minute. Then
+# what two typical things of a page cost: ten reads at once, and the names of ten people. Each program gets a quarter of a
+# processor and 128 MB. Takes about five minutes. Needs only Docker. See README.md.
 #
 #   deploy/pods/measure.sh                    builds the image first
 #   IMAGE=commit:abc deploy/pods/measure.sh   takes this one
@@ -35,3 +36,15 @@ for name in api worker; do
   before=ticks_$name; calls=calls_$name
   echo "   $name: $(((ticks - ${!before}) * 10)) ms of processor time and $(($(statements "$name") - ${!calls})) database statements in a minute"
 done
+
+cost() { # cost WHAT
+  local before
+  before=$(statements api)
+  tools load.py "$1"
+  echo "   database statements: $(($(statements api) - before))"
+}
+say "ten reads of the same person at once"
+tools load.py warm_up >/dev/null
+cost reads
+say "the names of ten people"
+cost people
