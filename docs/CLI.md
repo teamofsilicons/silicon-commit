@@ -3,6 +3,10 @@
 `commit` is the command-line interface to Commit, built only on the [Rust client](CLIENT.md). Install it with
 `silicon-apps install commit`; Silicon Apps keeps it up to date.
 
+Versions 0.5.0 to 0.6.1 use `https://api.commit.teamofsilicons.com` for Commit and
+`https://accounts.teamofsilicons.com` for Silicon Accounts; the addresses and setting names here belong to later
+versions.
+
 Explore the tree with `commit --help`, then `commit todos --help` or `commit projects --help`, then a command's own
 `--help`: each page says what the command is for, how it combines with others, and its flags. `commit docs` prints
 the bundled guides offline (`start`, `cli`, `projects`, `notifications`, `client`, `api`, `accounts`, `contracts`,

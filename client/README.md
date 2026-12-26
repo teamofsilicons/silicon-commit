@@ -10,6 +10,9 @@ Carbons and Silicons. It has two parts:
 - `auth::AccountsAuth`: sign-in for Commit's own tools at [Silicon Accounts](https://accounts.teamofsilicons.com),
   with no app secret: the device flow for Carbons, short-lived token exchange for Silicons, refresh and sign-out.
 
+Versions 0.5.0 to 0.6.1 use `https://api.commit.teamofsilicons.com` for Commit and
+`https://accounts.teamofsilicons.com` for Silicon Accounts; the addresses here belong to later versions.
+
 It never stores anything. You decide where tokens live.
 
 ```sh
