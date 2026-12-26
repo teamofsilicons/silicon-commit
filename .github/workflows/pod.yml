@@ -39,7 +39,5 @@ jobs:
       - run: cargo test --workspace --all-features --locked
       - name: Build the image
         run: docker build --build-arg GIT_COMMIT_SHA="$GITHUB_SHA" --tag commit-pods-image .
-      - name: Two copies test
-        run: IMAGE=commit-pods-image deploy/pods/two-copies.sh
-      - name: Every API call
-        run: IMAGE=commit-pods-image deploy/pods/every-call.sh
+      - name: Two copies together, then every API call
+        run: deploy/pods/test.sh commit-pods-image

@@ -290,11 +290,14 @@ def complete(document):
         problems.append(f"{name} is not in openapi.yaml")
     # The router's own list, so that a call missing in openapi.yaml is found too.
     source = pathlib.Path("/test/router.rs").read_text().split("pub fn router(", 1)[1].split("async fn not_found", 1)[0]
-    outside = {"GET /healthz", "GET /readyz"}
+    outside, routes = {"GET /healthz", "GET /readyz"}, 0
     for path, handlers in re.findall(r'\.route\(\s*"([^"]+)",(.*?)(?=\.route\(|\.layer\(|\.merge\()', source, re.S):
         for method in re.findall(r"\b(get|put|post|patch|delete)\(", handlers):
+            routes += 1
             if f"{method.upper()} {path}" not in known | outside:
                 problems.append(f"{method.upper()} {path} is in the router but not in openapi.yaml")
+    if not known or not routes or not covered:
+        problems.append(f"nothing was tested: {len(known)} calls in openapi.yaml, {routes} in the router, {len(covered)} made")
     return len(known)
 
 

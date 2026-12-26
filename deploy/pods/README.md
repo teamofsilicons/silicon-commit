@@ -14,7 +14,8 @@ live yet; today's server is described in [`../shared-host/`](../shared-host/READ
 | `two-copies.sh` | Proves that two copies work together |
 | `every-call.sh` | Makes every API call at least once, the way it should be and in the ways it must be refused |
 | `measure.sh` | Memory, processor time and database statements of one copy with nothing to do, and what two typical things of a page cost |
-| `test/` | Only for these three: a stand-in for our other services and Postmark, and the checks. Never part of the image |
+| `test.sh` | Runs the first two of these after each other. GitHub calls only this |
+| `test/` | Only for these tests: a stand-in for our other services and Postmark, and the checks. Never part of the image |
 
 ## How it works
 
@@ -34,10 +35,11 @@ program. `migrate` applies them every time, also when there is nothing to change
 You need Docker and nothing else:
 
 ```sh
-deploy/pods/two-copies.sh
+docker build --build-arg GIT_COMMIT_SHA="$(git rev-parse HEAD)" -t commit-pods-image .
+deploy/pods/test.sh commit-pods-image
 ```
 
-It builds the image, starts a database, `migrate`, two API copies and two workers with a read-only disk, and checks them:
+`two-copies.sh` starts a database, `migrate`, two API copies and two workers with a read-only disk, and checks them:
 
 1. What copy 1 saves, copy 2 reads at once. The same for sign-in, and for a sign-out that Silicon Accounts reports.
 2. Live connections are left out: Commit has none.
@@ -51,8 +53,8 @@ It also checks the rights of the database users, on an empty database and on one
 normal case, without a sign-in, with somebody else's sign-in and with wrong input. A call without a case, or one that
 the router has and `openapi.yaml` does not, makes it fail. Its cases are in `test/every_call.py`.
 
-All containers start with `commit-pods-`, no port is opened, and everything is removed at the end. To test an image you
-already have: `IMAGE=name deploy/pods/two-copies.sh`.
+Each script takes the image as its first argument and also runs alone. All containers start with `commit-pods-`, no port
+is opened, and everything is removed at the end, except the image.
 
 ## Settings
 

@@ -2,8 +2,14 @@
 # never run on its own.
 #
 # Every name starts with commit-pods-, no port is opened on this computer, and everything is removed at the end, also after
-# a failure. The image comes from $IMAGE, or is built first.
+# a failure. The first argument of the script names the image.
 set -euo pipefail
+
+IMAGE=${1:-}
+if [ -z "$IMAGE" ] || ! docker image inspect "$IMAGE" >/dev/null 2>&1; then
+  echo "usage: $0 IMAGE, an image that exists on this computer${IMAGE:+ ($IMAGE does not)}" >&2
+  exit 2
+fi
 
 pods=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 repo=$(cd "$pods/../.." && pwd)
@@ -43,15 +49,11 @@ start_surroundings() {
   trap finish EXIT
   trap 'exit 130' INT TERM
   remove_everything
-  if [ -z "${IMAGE:-}" ]; then
-    IMAGE=commit-pods-image
-    docker build -t "$IMAGE" --build-arg GIT_COMMIT_SHA="${GIT_COMMIT_SHA:-$(git -C "$repo" rev-parse HEAD)}" "$repo"
-  fi
   docker network create commit-pods-net >/dev/null
   docker volume create commit-pods-shared >/dev/null
+  docker volume create commit-pods-certificates >/dev/null
   TEST_SECRET=$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')
 
-  docker volume create commit-pods-certificates >/dev/null
   # The stand-in for Silicon Accounts, Organizations, Postmark and a Silicon's webhook. The checks run in it too.
   docker create --name commit-pods-tools --network commit-pods-net -e TEST_SECRET="$TEST_SECRET" \
     -v commit-pods-shared:/shared -v commit-pods-certificates:/certificates \

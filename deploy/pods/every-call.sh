@@ -3,8 +3,7 @@
 # with somebody else's sign-in and with wrong input. Also messages from Silicon Accounts and the worker's timed work.
 # Needs only Docker. See README.md.
 #
-#   deploy/pods/every-call.sh                    builds the image first
-#   IMAGE=commit:abc deploy/pods/every-call.sh   takes this one
+#   deploy/pods/every-call.sh IMAGE
 . "$(dirname "$0")/test/stack.sh"
 
 start_surroundings

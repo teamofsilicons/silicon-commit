@@ -220,6 +220,7 @@ def traffic():
     [thread.start() for thread in threads]
     [thread.join() for thread in threads]
     print(f"   {sum(done.values())} requests, failed: {len(problems)}, by copy and person: {dict(done)}")
+    assert done, "nobody asked for anything"
     assert not problems, problems[:5]
     assert seen[1, 503] > 0, f"copy 1 never said that it is stopping: {dict(seen)}"
     assert seen[1, 0] > 0, f"copy 1 never ended: {dict(seen)}"

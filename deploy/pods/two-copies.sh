@@ -2,8 +2,7 @@
 # Proves that Commit runs as two copies: starts a database, two API copies and two workers from the pod image, exactly as
 # deploy/pod.yaml says, and checks them. Needs only Docker. See README.md.
 #
-#   deploy/pods/two-copies.sh                 builds the image first
-#   IMAGE=commit:abc deploy/pods/two-copies.sh   takes this one
+#   deploy/pods/two-copies.sh IMAGE
 . "$(dirname "$0")/test/stack.sh"
 
 check() { tools two_copies.py "$1"; }

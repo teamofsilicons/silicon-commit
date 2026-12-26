@@ -3,8 +3,7 @@
 # what two typical things of a page cost: ten reads at once, and the names of ten people. Each program gets a quarter of a
 # processor and 128 MB. Takes about five minutes. Needs only Docker. See README.md.
 #
-#   deploy/pods/measure.sh                    builds the image first
-#   IMAGE=commit:abc deploy/pods/measure.sh   takes this one
+#   deploy/pods/measure.sh IMAGE
 . "$(dirname "$0")/test/stack.sh"
 
 small=(--cpus 0.25 --memory 128m --memory-swap 128m)
