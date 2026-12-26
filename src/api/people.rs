@@ -490,14 +490,12 @@ async fn add_contact(
                     None,
                 )
                 .await?;
-            person.display_name = profile["display_name"]
-                .as_str()
-                .unwrap_or(&person.display_name)
-                .to_owned();
-            person.pfp_url = profile["pfp_url"]
-                .as_str()
-                .unwrap_or(&person.pfp_url)
-                .to_owned();
+            if let Some(name) = profile["display_name"].as_str() {
+                name.clone_into(&mut person.display_name);
+            }
+            if let Some(picture) = profile["pfp_url"].as_str() {
+                picture.clone_into(&mut person.pfp_url);
+            }
         }
         Err(e) => return Err(e),
     }
