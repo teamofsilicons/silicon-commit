@@ -8,6 +8,7 @@ use thiserror::Error;
 pub mod accounts;
 pub(crate) mod collaboration;
 pub mod discovery;
+mod in_flight;
 pub mod webhook;
 
 /// Redacted adapter construction failure.

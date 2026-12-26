@@ -243,7 +243,12 @@ pub(super) async fn photo(
 pub(super) async fn organizations(State(state): State<AppState>, headers: HeaderMap) -> Data {
     let (actor, access) = caller(&state, &headers, "commit.organizations.read").await?;
     let ctx = gateway(&state)?
-        .organizations(&state.app_id, access.expose_secret(), actor.uuid().as_str())
+        .organizations(
+            &state.app_id,
+            &access,
+            actor.uuid().as_str(),
+            crate::request_context::reads(),
+        )
         .await?;
     Ok(Json(
         json!({"organizations":ctx.organizations,"groups":ctx.groups,"share_targets":ctx.share_targets}),

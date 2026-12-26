@@ -2437,6 +2437,7 @@ dependencies = [
  "base64 0.22.1",
  "dotenvy",
  "ed25519-dalek",
+ "futures-util",
  "hex",
  "http",
  "http-body-util",

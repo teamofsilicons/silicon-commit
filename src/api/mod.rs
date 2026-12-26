@@ -279,9 +279,8 @@ impl AppState {
             && let (Some(client), crate::application::ports::InboundCredential::Bearer(token)) =
                 (&self.collaboration, &request.credential)
         {
-            use secrecy::ExposeSecret as _;
             let ctx = client
-                .organizations(&self.app_id, token.expose_secret(), actor.uuid().as_str())
+                .organizations(&self.app_id, token, actor.uuid().as_str(), request.shares)
                 .await?;
             for team in &ctx.share_targets {
                 if team.kind != "team" {
@@ -627,11 +626,12 @@ struct Version {
 
 async fn request_id(mut request: Request, next: Next) -> Response {
     let generated = Uuid::now_v7().hyphenated().to_string();
+    let reads = request.method() == Method::GET;
     let request_id = match inbound_request_id(request.headers()) {
         Ok(Some(request_id)) => request_id,
         Ok(None) => generated,
         Err(error) => {
-            return request_context::scope(generated.clone(), async move {
+            return request_context::scope(generated.clone(), reads, async move {
                 let mut response = error.into_response();
                 insert_request_id(&mut response, &generated);
                 response
@@ -644,7 +644,7 @@ async fn request_id(mut request: Request, next: Next) -> Response {
             .headers_mut()
             .insert(REQUEST_ID_HEADER, header_value);
     }
-    request_context::scope(request_id.clone(), async move {
+    request_context::scope(request_id.clone(), reads, async move {
         let mut response = next.run(request).await;
         insert_request_id(&mut response, &request_id);
         response

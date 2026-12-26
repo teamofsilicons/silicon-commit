@@ -5,7 +5,13 @@
 
 mod common;
 
-use std::{sync::Arc, time::Duration};
+use std::{
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    },
+    time::Duration,
+};
 
 use anyhow::{Context as _, ensure};
 use axum::{
@@ -342,7 +348,7 @@ fn test_router(
         cors_allowed_origins: vec![],
         request_timeout: Duration::from_secs(10),
         max_body_bytes: 1_048_576,
-        concurrency_limit: 8,
+        concurrency_limit: 16,
         shutdown_delay: Duration::ZERO,
         shutdown_timeout: Duration::from_secs(1),
     };
@@ -1685,6 +1691,150 @@ async fn changes_that_widen_access_never_rest_on_a_cached_answer() -> anyhow::Re
         second.status,
         second.body
     );
+    Ok(())
+}
+
+#[tokio::test]
+async fn reads_at_the_same_moment_share_one_check_and_changes_never_do() -> anyhow::Result<()> {
+    let Some(pool) = test_pool().await? else {
+        return Ok(());
+    };
+    let ada = Account::carbon("ada");
+    let accounts = Accounts::start(&[&ada]).await;
+    let token = accounts.token(&ada);
+    let credential = bearer(&token);
+    // Slow enough that requests made together are all waiting for the same answer.
+    Mock::given(method("GET"))
+        .and(path("/v1/userinfo"))
+        .respond_with(
+            ResponseTemplate::new(200)
+                .set_delay(Duration::from_millis(500))
+                .set_body_json(ada.app_view()),
+        )
+        .with_priority(1)
+        .mount(&accounts.server)
+        .await;
+    let active = Arc::new(AtomicBool::new(true));
+    let says = Arc::clone(&active);
+    Mock::given(method("POST"))
+        .and(path("/v1/oauth/introspect"))
+        .respond_with(move |_: &wiremock::Request| {
+            ResponseTemplate::new(200)
+                .set_delay(Duration::from_millis(500))
+                .set_body_json(json!({
+                    "active": says.load(Ordering::SeqCst), "client_id": "commit", "token_type": "access_token"
+                }))
+        })
+        .with_priority(1)
+        .mount(&accounts.server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/v1/integrations/commit/me"))
+        .respond_with(
+            ResponseTemplate::new(200)
+                .set_delay(Duration::from_millis(500))
+                .set_body_json(json!({
+                    "account_uuid": ada.uuid, "organizations": [], "groups": [], "share_targets": []
+                })),
+        )
+        .with_priority(1)
+        .mount(&accounts.server)
+        .await;
+    let app = test_router(&pool, &accounts, "", false, true)?;
+    let read = || {
+        let (app, credential) = (app.clone(), credential.clone());
+        tokio::spawn(async move {
+            call(
+                &app,
+                Method::GET,
+                "/api/v1/todos",
+                Some(&credential),
+                None,
+                &[],
+            )
+            .await
+        })
+    };
+    let asked = async || {
+        let mut asked = (0, 0, 0);
+        for request in accounts
+            .server
+            .received_requests()
+            .await
+            .unwrap_or_default()
+        {
+            match request.url.path() {
+                "/v1/oauth/introspect" => asked.0 += 1,
+                "/v1/integrations/commit/me" => asked.1 += 1,
+                "/v1/userinfo" => asked.2 += 1,
+                _ => {}
+            }
+        }
+        asked
+    };
+
+    // Ten at once: one question to Accounts, one to Organizations, one for the account's details.
+    let together: Vec<_> = (0..10).map(|_| read()).collect();
+    for reply in together {
+        let reply = reply.await??;
+        ensure!(reply.status == StatusCode::OK, "{}", reply.body);
+    }
+    ensure!(asked().await == (1, 1, 1), "{:?}", asked().await);
+
+    // Nothing is remembered: the next read asks again.
+    ensure!(read().await??.status == StatusCode::OK);
+    ensure!(asked().await == (2, 2, 1), "{:?}", asked().await);
+
+    // A change asks for itself, also while a read is waiting.
+    let waiting = read();
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    let change = call(
+        &app,
+        Method::POST,
+        "/api/v1/todos",
+        Some(&credential),
+        Some(json!({"title": "A change", "assigned_to": ada.id})),
+        &[],
+    )
+    .await?;
+    ensure!(change.status == StatusCode::CREATED, "{}", change.body);
+    ensure!(waiting.await??.status == StatusCode::OK);
+    ensure!(asked().await == (4, 4, 1), "{:?}", asked().await);
+
+    // Somebody who leaves does not take the answer from the others.
+    let leaves = read();
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    let stays = read();
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    leaves.abort();
+    ensure!(leaves.await.is_err(), "the first read was still waiting");
+    ensure!(stays.await??.status == StatusCode::OK);
+    ensure!(asked().await == (5, 5, 1), "{:?}", asked().await);
+
+    // A lost sign-in counts for the very next read.
+    active.store(false, Ordering::SeqCst);
+    let refused = read().await??;
+    ensure!(
+        refused.status == StatusCode::UNAUTHORIZED && refused.code() == "token_revoked",
+        "{}",
+        refused.body
+    );
+    // What Accounts reports by webhook counts for reads that share a check that said yes.
+    active.store(true, Ordering::SeqCst);
+    let first = read();
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    sqlx::query("INSERT INTO commit.account_lifecycle(uuid,revoked_before) VALUES($1,now()) ON CONFLICT(uuid) DO UPDATE SET revoked_before=now()")
+        .bind(&ada.uuid)
+        .execute(&pool)
+        .await?;
+    for reply in [first, read()] {
+        let reply = reply.await??;
+        ensure!(
+            reply.status == StatusCode::UNAUTHORIZED && reply.code() == "session_ended",
+            "{}",
+            reply.body
+        );
+    }
     Ok(())
 }
 

@@ -5,7 +5,8 @@
 //!   refetched (at most every 30 seconds) when a token names an unknown key.
 //! * Revocation: tokens issued before the account's recorded cutoff
 //!   (`membership.signed_out` / `access_removed` / `account.deleted` webhooks)
-//!   are refused; sensitive routes also introspect the token online (cached 30 s).
+//!   are refused, and every request asks Accounts online whether the token is still active.
+//!   Reads that ask at the same moment for the same token share the answer; it is not kept.
 //! * `Authorization: Proof sap_…` User verification proofs are verified online
 //!   (cached up to 30 s), must be for Commit, carry the route's scope, and come
 //!   from an app `COMMIT_PROOF_ISSUERS` allows for that scope.
@@ -29,7 +30,7 @@ use sqlx::PgPool;
 use time::OffsetDateTime;
 use tokio::sync::Mutex;
 
-use super::ClientBuildError;
+use super::{ClientBuildError, in_flight::InFlight};
 use crate::{
     application::ports::{
         AccountStatus, AuthenticationRequest, Grant, IdentityProvider, InboundCredential,
@@ -68,6 +69,16 @@ pub struct AccountsIdentity {
     keys: Mutex<KeyCache>,
     proofs: Mutex<HashMap<[u8; 32], CachedProof>>,
     lookups: Mutex<HashMap<String, CachedLookup>>,
+    introspecting: InFlight<Result<bool, ProviderError>>,
+    reading_own_view: InFlight<Result<OwnView, ProviderError>>,
+}
+
+/// What an account's own access token shows about it (`userinfo`).
+#[derive(Clone)]
+struct OwnView {
+    account: ResolvedAccount,
+    email: Option<String>,
+    version: i64,
 }
 
 #[derive(Default)]
@@ -114,6 +125,8 @@ impl AccountsIdentity {
             keys: Mutex::new(KeyCache::default()),
             proofs: Mutex::new(HashMap::new()),
             lookups: Mutex::new(HashMap::new()),
+            introspecting: InFlight::default(),
+            reading_own_view: InFlight::default(),
         })
     }
 
@@ -202,17 +215,73 @@ impl AccountsIdentity {
         }
     }
 
-    /// Verify live token kind and audience on every request, including revocation.
-    async fn introspect_active(&self, token: &str) -> Result<bool, ProviderError> {
-        let live = self
-            .client
-            .as_app(&self.app_id, self.app_secret.expose_secret())
-            .introspect(token)
-            .await
-            .map_err(|e| map_accounts_error(&e))?;
-        Ok(live.active
-            && live.token_type.as_deref() == Some("access_token")
-            && live.client_id.as_deref() == Some(self.app_id.as_str()))
+    /// For questions that outlive the request that asked first.
+    fn credentials(&self) -> (AccountsClient, String, SecretString) {
+        (
+            self.client.clone(),
+            self.app_id.clone(),
+            self.app_secret.clone(),
+        )
+    }
+
+    /// Verify live token kind and audience on every request, including revocation. With `shares`,
+    /// reads that ask at the same time for the same token ask once.
+    async fn introspect_active(&self, token: &str, shares: bool) -> Result<bool, ProviderError> {
+        let (client, app_id, app_secret) = self.credentials();
+        let asked = SecretString::from(token.to_owned());
+        let question = async move {
+            let live = client
+                .as_app(&app_id, app_secret.expose_secret())
+                .introspect(asked.expose_secret())
+                .await
+                .map_err(|e| map_accounts_error(&e))?;
+            Ok(live.active
+                && live.token_type.as_deref() == Some("access_token")
+                && live.client_id.as_deref() == Some(app_id.as_str()))
+        };
+        if shares {
+            self.introspecting.ask(token, question).await
+        } else {
+            question.await
+        }
+    }
+
+    /// The account as its own token shows it. [`ProviderError::Unavailable`] when a lookup may
+    /// still answer, any other error is final.
+    async fn own_view(&self, token: &SecretString, shares: bool) -> Result<OwnView, ProviderError> {
+        let (client, app_id, app_secret) = self.credentials();
+        let asked = token.clone();
+        let question = async move {
+            let app = client.as_app(&app_id, app_secret.expose_secret());
+            match app.userinfo(asked.expose_secret()).await {
+                Ok(info) => Ok(OwnView {
+                    account: resolved_from_app_view(&info.account)?,
+                    email: info.account.email.clone(),
+                    version: info.account.version,
+                }),
+                Err(error) if matches!(error.status(), Some(401 | 403 | 404)) => {
+                    Err(ProviderError::Rejected {
+                        code: "session_ended",
+                        message: "Silicon Accounts refused this sign-in. Sign in to Commit again."
+                            .to_owned(),
+                    })
+                }
+                Err(error) => {
+                    tracing::debug!(
+                        code = error.code(),
+                        "userinfo unavailable; trying an account lookup"
+                    );
+                    Err(ProviderError::Unavailable)
+                }
+            }
+        };
+        if shares {
+            self.reading_own_view
+                .ask(token.expose_secret(), question)
+                .await
+        } else {
+            question.await
+        }
     }
 
     async fn verify_proof(
@@ -377,10 +446,12 @@ struct Subject {
     grant: Grant,
     /// The caller's own access token, used to read what it shared with Commit (userinfo).
     bearer: Option<SecretString>,
+    /// Whether reads that need the same answer from Accounts right now may share it.
+    shares: bool,
 }
 
 impl AccountsIdentity {
-    async fn bearer_subject(&self, token: &str) -> Result<Subject, ProviderError> {
+    async fn bearer_subject(&self, token: &str, shares: bool) -> Result<Subject, ProviderError> {
         let claims = self.verify_bearer(token).await?;
         let uuid = AccountUuid::new(claims.sub.clone()).map_err(|_| ProviderError::Rejected {
             code: "token_missing_claim",
@@ -391,9 +462,9 @@ impl AccountsIdentity {
             code: "token_missing_claim",
             message: "The access token names neither the account kind nor a c:/si: id.".to_owned(),
         })?;
-        // A change that widens access asks every time: an answer cached from before a sign-out
+        // Asked every time, and a change always asks for itself: an answer from before a sign-out
         // that just happened must not let it through.
-        if !self.introspect_active(token).await? {
+        if !self.introspect_active(token, shares).await? {
             return Err(ProviderError::Rejected {
                 code: "token_revoked",
                 message: "Silicon Accounts says this access token is no longer active: the sign-in was ended or Commit's access was removed. Sign in to Commit again.".to_owned(),
@@ -406,6 +477,7 @@ impl AccountsIdentity {
                 family: claims.fid.clone(),
             },
             bearer: Some(SecretString::from(token.to_owned())),
+            shares,
         })
     }
 
@@ -466,6 +538,7 @@ impl AccountsIdentity {
                 scopes: proof.scopes.clone(),
             },
             bearer: None,
+            shares: false,
         })
     }
 
@@ -475,32 +548,28 @@ impl AccountsIdentity {
             actor,
             grant,
             bearer,
+            shares,
         } = subject;
-        let retired: bool = sqlx::query_scalar(
-            "SELECT EXISTS(SELECT 1 FROM commit.accounts_uuid128_map WHERE old_uuid=$1)",
-        )
-        .bind(actor.uuid.as_str())
-        .fetch_one(&self.pool)
-        .await
-        .map_err(|_| ProviderError::Unavailable)?;
+        // After the answer from Accounts, so that what a webhook changed meanwhile counts.
+        let account_store::Standing {
+            retired,
+            account: stored,
+            lifecycle,
+            managed,
+            stale_managed,
+        } = account_store::standing(&self.pool, &actor.uuid)
+            .await
+            .map_err(|_| ProviderError::Unavailable)?;
         if retired {
             return Err(ProviderError::Rejected {
                 code: "session_ended",
                 message: "This account identity was migrated. Sign in to Commit again.".to_owned(),
             });
         }
-        let stored = account_store::load(&self.pool, &actor.uuid)
-            .await
-            .map_err(|_| ProviderError::Unavailable)?;
-        let lifecycle = account_store::lifecycle(&self.pool, &actor.uuid)
-            .await
-            .map_err(|_| ProviderError::Unavailable)?;
         if stored
             .as_ref()
             .is_some_and(account_store::StoredAccount::is_deleted)
-            || lifecycle
-                .as_ref()
-                .is_some_and(|state| state.deleted_at.is_some())
+            || lifecycle.deleted_at.is_some()
         {
             return Err(ProviderError::Rejected {
                 code: "account_deleted",
@@ -509,8 +578,7 @@ impl AccountsIdentity {
             });
         }
         let cutoff = lifecycle
-            .as_ref()
-            .and_then(|state| state.revoked_before)
+            .revoked_before
             .or_else(|| stored.as_ref().and_then(|row| row.revoked_before));
         if let (Grant::Bearer { issued_at, .. }, Some(cutoff)) = (&grant, cutoff)
             && self
@@ -522,7 +590,7 @@ impl AccountsIdentity {
                 message: "This sign-in to Commit ended. Sign in to Commit again.".to_owned(),
             });
         }
-        let restoring_access = lifecycle.as_ref().and_then(|state| state.access_removed_at);
+        let restoring_access = lifecycle.access_removed_at;
         if restoring_access.is_some() {
             // Proofs issued by other apps cannot restore this account's grant to Commit.
             let Some(token) = &bearer else {
@@ -530,7 +598,7 @@ impl AccountsIdentity {
                     code: "app_access_removed", message: "Commit's access was removed. Sign in to Commit again before using app proofs.".to_owned(),
                 });
             };
-            if !self.introspect_active(token.expose_secret()).await? {
+            if !self.introspect_active(token.expose_secret(), false).await? {
                 return Err(ProviderError::Rejected {
                     code: "session_ended",
                     message: "This sign-in to Commit ended. Sign in to Commit again.".to_owned(),
@@ -549,7 +617,8 @@ impl AccountsIdentity {
         let mut custodian = stored.as_ref().and_then(|stored| stored.custodian.clone());
         let mut current = actor.clone();
         if stale {
-            match self.refresh(&actor.uuid, bearer.as_ref()).await {
+            let shares = shares && restoring_access.is_none();
+            match self.refresh(&actor.uuid, bearer.as_ref(), shares).await {
                 Ok(fresh) if fresh.actor.actor_type == actor.actor_type => {
                     if fresh.status == AccountStatus::Deleted {
                         return Err(ProviderError::Rejected {
@@ -614,7 +683,12 @@ impl AccountsIdentity {
             return Err(ProviderError::Unavailable);
         }
 
-        let managed = if current.actor_type == ActorType::Carbon {
+        let managed = if current.actor_type != ActorType::Carbon {
+            std::collections::BTreeSet::new()
+        } else if !stale && stale_managed.is_empty() {
+            managed
+        } else {
+            // Accounts was asked since, or has to be asked now: read the Silicons again.
             for uuid in account_store::stale_managed(&self.pool, &current.uuid)
                 .await
                 .map_err(|_| ProviderError::Unavailable)?
@@ -628,8 +702,6 @@ impl AccountsIdentity {
             account_store::managed_silicons(&self.pool, &current.uuid)
                 .await
                 .map_err(|_| ProviderError::Unavailable)?
-        } else {
-            std::collections::BTreeSet::new()
         };
         let custodian = if current.is_silicon() {
             custodian
@@ -658,7 +730,7 @@ impl AccountsIdentity {
                 Ok(false)
             }
             (Some(issued_at), Some(token)) if issued_at == cutoff_second => {
-                Ok(!self.introspect_active(token.expose_secret()).await?)
+                Ok(!self.introspect_active(token.expose_secret(), false).await?)
             }
             _ => Ok(true),
         }
@@ -670,41 +742,27 @@ impl AccountsIdentity {
         &self,
         uuid: &AccountUuid,
         bearer: Option<&SecretString>,
+        shares: bool,
     ) -> Result<ResolvedAccount, ProviderError> {
         if let Some(token) = bearer {
-            let app = self
-                .client
-                .as_app(&self.app_id, self.app_secret.expose_secret());
-            match app.userinfo(token.expose_secret()).await {
-                Ok(info) if info.account.uuid == uuid.as_str() => {
-                    let resolved = resolved_from_app_view(&info.account)?;
-                    account_store::remember(&self.pool, &resolved)
+            match self.own_view(token, shares).await {
+                Ok(view) if view.account.actor.uuid == *uuid => {
+                    account_store::remember(&self.pool, &view.account)
                         .await
                         .map_err(|_| ProviderError::Unavailable)?;
                     account_store::remember_own_view(
                         &self.pool,
                         uuid,
-                        info.account.email.as_deref(),
-                        info.account.version,
+                        view.email.as_deref(),
+                        view.version,
                     )
                     .await
                     .map_err(|_| ProviderError::Unavailable)?;
-                    return Ok(resolved);
+                    return Ok(view.account);
                 }
                 Ok(_) => return Err(ProviderError::InvalidResponse),
-                Err(error) if matches!(error.status(), Some(401 | 403 | 404)) => {
-                    return Err(ProviderError::Rejected {
-                        code: "session_ended",
-                        message: "Silicon Accounts refused this sign-in. Sign in to Commit again."
-                            .to_owned(),
-                    });
-                }
-                Err(error) => {
-                    tracing::debug!(
-                        code = error.code(),
-                        "userinfo unavailable; trying an account lookup"
-                    );
-                }
+                Err(ProviderError::Unavailable) => {}
+                Err(error) => return Err(error),
             }
         }
         self.lookup(LookupKey::Uuid(uuid.clone())).await
@@ -885,7 +943,8 @@ impl IdentityProvider for AccountsIdentity {
     ) -> Result<VerifiedActor, ProviderError> {
         let subject = match &request.credential {
             InboundCredential::Bearer(_) => {
-                self.bearer_subject(request.credential.expose()).await?
+                self.bearer_subject(request.credential.expose(), request.shares)
+                    .await?
             }
             InboundCredential::Proof(_) => {
                 self.proof_subject(

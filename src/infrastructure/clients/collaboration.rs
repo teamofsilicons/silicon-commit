@@ -1,11 +1,12 @@
 //! Fixed-origin clients for Organizations app sessions and scoped Contacts proofs.
-use super::{ClientBuildError, http_client, read_bounded};
+use super::{ClientBuildError, http_client, in_flight::InFlight, read_bounded};
 use crate::error::AppError;
 use reqwest::{Client, Method};
+use secrecy::{ExposeSecret as _, SecretString};
 use serde::Deserialize;
 use serde_json::Value;
 use silicon_commit_client::endpoints;
-use std::time::Duration;
+use std::{sync::Arc, time::Duration};
 use url::Url;
 
 #[derive(Clone)]
@@ -13,16 +14,32 @@ pub(crate) struct Collaboration {
     http: Client,
     contacts: Url,
     organizations: Url,
+    asking: Arc<InFlight<Result<OrganizationContext, Failure>>>,
 }
 
-#[derive(Deserialize)]
+/// Why Organizations gave no usable answer.
+#[derive(Clone, Copy)]
+enum Failure {
+    Unavailable,
+    Unusable,
+}
+impl From<Failure> for AppError {
+    fn from(failure: Failure) -> Self {
+        match failure {
+            Failure::Unavailable => Self::ProviderUnavailable,
+            Failure::Unusable => Self::BadGateway,
+        }
+    }
+}
+
+#[derive(Clone, Deserialize)]
 pub(crate) struct OrganizationContext {
     pub account_uuid: String,
     pub groups: Vec<String>,
     pub share_targets: Vec<ShareTarget>,
     pub organizations: Vec<Value>,
 }
-#[derive(Deserialize, serde::Serialize)]
+#[derive(Clone, Deserialize, serde::Serialize)]
 pub(crate) struct ShareTarget {
     #[serde(rename = "type")]
     pub kind: String,
@@ -71,33 +88,38 @@ impl Collaboration {
             http: http_client(Duration::from_secs(3), Duration::from_secs(12))?,
             contacts: origin(contacts)?,
             organizations: origin(organizations)?,
+            asking: Arc::default(),
         })
     }
+    /// The caller's organizations and teams as they are now. With `shares`, reads that ask at the
+    /// same time for the same sign-in ask once.
     pub async fn organizations(
         &self,
         app: &str,
-        token: &str,
+        token: &SecretString,
         account: &str,
+        shares: bool,
     ) -> Result<OrganizationContext, AppError> {
         let mut url = self.organizations.clone();
         url.path_segments_mut()
             .map_err(|()| AppError::BadGateway)?
             .extend(["v1", "integrations", app, "me"]);
-        let res = self
-            .http
-            .get(url)
-            .bearer_auth(token)
-            .send()
-            .await
-            .map_err(|_| AppError::ProviderUnavailable)?;
-        if !res.status().is_success() {
-            return Err(AppError::ProviderUnavailable);
-        }
-        let bytes = read_bounded(res, 2 * 1024 * 1024)
-            .await
-            .map_err(|_| AppError::BadGateway)?;
-        let ctx: OrganizationContext =
-            serde_json::from_slice(&bytes).map_err(|_| AppError::BadGateway)?;
+        let request = self.http.get(url).bearer_auth(token.expose_secret());
+        let question = async move {
+            let res = request.send().await.map_err(|_| Failure::Unavailable)?;
+            if !res.status().is_success() {
+                return Err(Failure::Unavailable);
+            }
+            let bytes = read_bounded(res, 2 * 1024 * 1024)
+                .await
+                .map_err(|_| Failure::Unusable)?;
+            serde_json::from_slice(&bytes).map_err(|_| Failure::Unusable)
+        };
+        let ctx: OrganizationContext = if shares {
+            self.asking.ask(token.expose_secret(), question).await?
+        } else {
+            question.await?
+        };
         if ctx.account_uuid != account {
             return Err(AppError::BadGateway);
         }
