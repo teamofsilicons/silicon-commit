@@ -2,19 +2,22 @@
 
 Changes to the Commit service, the `commit` CLI and the `silicon-commit-client` crate, which share one version.
 
-## Unreleased
+## 0.7.0
 
-The backend moves to `https://backend.commit.teamofsilicons.com`; `commit.teamofsilicons.com` serves pages only, and
-`api.commit.teamofsilicons.com` stops. No old name is kept, so this needs a new minor version.
+**Everybody who uses the `commit` command has to sign in once more after this update, with `commit login`.**
+
+The backend moved to `https://backend.commit.teamofsilicons.com`; `commit.teamofsilicons.com` serves pages only, and
+`api.commit.teamofsilicons.com` no longer answers. Versions 0.5.0 to 0.6.1 of the command and of the Rust client still
+use that old address, so they no longer work: update them. No old name is kept.
 
 - Settings are now `SILICON_COMMIT_BACKEND_URL`, `SILICON_ACCOUNTS_BACKEND_URL`, `SILICON_ACCOUNTS_URL`,
   `SILICON_CONTACTS_BACKEND_URL` and `SILICON_ORGANIZATIONS_BACKEND_URL`. The older names are no longer read.
 - CLI: `--backend-url` and `--accounts-backend-url` replace `--api-url` and `--accounts-url`, and
-  `commit config backend-url` and `commit config accounts-backend-url` save them. Everybody signs in again once.
+  `commit config backend-url` and `commit config accounts-backend-url` save them.
 - `silicon-commit-client`: every address is a constant in `endpoints`.
 - Accounts' webhook for Commit must be registered again as `https://backend.commit.teamofsilicons.com/webhook/`.
-- Move from `silicon-accounts-client` 0.9.1 to 0.10.0, for now from its repository. Code that uses both crates directly
-  must move to the same version of it. Commit's crates cannot be published before that version is on crates.io.
+- Move from `silicon-accounts-client` 0.9.1 to 0.10.0. Code that uses both crates directly must move to the same version
+  of it.
 
 `POST /v1/people/resolve` reads up to 100 people by ID or UUID in one call. The website uses it for the names on a page.
 
