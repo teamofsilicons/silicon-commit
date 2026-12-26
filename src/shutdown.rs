@@ -1,5 +1,27 @@
 //! Cross-platform graceful-shutdown signal handling.
 
+use std::sync::{
+    Arc,
+    atomic::{AtomicBool, Ordering},
+};
+
+/// Whether this process was asked to stop: `/readyz` then answers 503 and no new work starts.
+#[derive(Clone, Debug, Default)]
+pub struct Stopping(Arc<AtomicBool>);
+
+impl Stopping {
+    /// Marks the process as stopping. There is no way back.
+    pub fn begin(&self) {
+        self.0.store(true, Ordering::Release);
+    }
+
+    /// True from the moment the process was asked to stop.
+    #[must_use]
+    pub fn is_set(&self) -> bool {
+        self.0.load(Ordering::Acquire)
+    }
+}
+
 /// Resolves after SIGINT or SIGTERM asks the process to stop.
 pub async fn signal() {
     #[cfg(unix)]

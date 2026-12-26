@@ -178,6 +178,17 @@ pub(super) async fn update(
     let actor = state
         .authenticate(&headers, "commit.boards.manage", None)
         .await?;
+    // Asked before the transaction: a copy has few database connections, and none may wait for
+    // Silicon Accounts. The answer is judged below, after the caller's own access.
+    let invited = match &input.change {
+        Change::Invite { subject, .. } if !subject.starts_with("team:") => {
+            match ActorId::new(subject.trim()) {
+                Ok(lookup) => Some(state.identity.resolve_account(&lookup, None).await),
+                Err(_) => None,
+            }
+        }
+        _ => None,
+    };
     let mut tx = state.pool.begin().await?;
     let revision: i64 =
         sqlx::query_scalar("SELECT revision FROM commit.boards WHERE id=$1 FOR UPDATE")
@@ -218,12 +229,8 @@ pub(super) async fn update(
                 }
                 subject
             } else {
-                let lookup = ActorId::new(subject.trim())
-                    .map_err(|_| invalid("subject", "Enter an account ID or a team target."))?;
-                let person = state
-                    .identity
-                    .resolve_account(&lookup, None)
-                    .await
+                let person = invited
+                    .ok_or_else(|| invalid("subject", "Enter an account ID or a team target."))?
                     .map_err(|e| account_field_error("subject", e))?;
                 remember(&mut tx, &actor, std::slice::from_ref(&person)).await?;
                 ensure_reachable(&mut tx, &actor, &person.actor, "subject").await?;

@@ -17,6 +17,7 @@ pub mod application;
 pub mod config;
 pub mod domain;
 pub mod error;
+mod health;
 pub mod infrastructure;
 pub mod logging;
 pub mod request_context;

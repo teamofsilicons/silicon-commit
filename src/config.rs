@@ -30,6 +30,8 @@ pub struct Settings {
     pub limits: LimitSettings,
     /// Durable outbox processing policy.
     pub worker: WorkerSettings,
+    /// How email leaves; `None` outside the worker.
+    pub email: Option<EmailSettings>,
     /// Structured tracing filter.
     pub log_filter: String,
 }
@@ -43,8 +45,20 @@ pub struct MigrationSettings {
     pub database: DatabaseSettings,
     /// Exact PostgreSQL role that must own every Commit schema object.
     pub schema_owner: String,
+    /// Whose rights to set after the migrations. `None`: an administrator does it with
+    /// `deploy/postgres_runtime_grants.sql`.
+    pub runtime_roles: Option<RuntimeRoles>,
     /// Structured tracing filter.
     pub log_filter: String,
+}
+
+/// The database users of the API and of the worker.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct RuntimeRoles {
+    /// Used by the API.
+    pub api: String,
+    /// Used by the worker.
+    pub worker: String,
 }
 
 /// Deployment environment.
@@ -82,7 +96,10 @@ pub struct ServerSettings {
     pub max_body_bytes: usize,
     /// Maximum concurrent in-flight requests per replica.
     pub concurrency_limit: usize,
-    /// Graceful shutdown deadline.
+    /// How long the API still takes requests after it was asked to stop, while `/readyz`
+    /// already answers 503. Part of `shutdown_timeout`.
+    pub shutdown_delay: Duration,
+    /// Graceful shutdown deadline, counted from the request to stop.
     pub shutdown_timeout: Duration,
 }
 
@@ -99,6 +116,9 @@ pub struct DatabaseSettings {
     pub acquire_timeout: Duration,
     /// Database statement deadline.
     pub statement_timeout: Duration,
+    /// Certificates (PEM) of the authority that signed the database's certificate, for a
+    /// place without files. It replaces an `sslrootcert` file named in the URL.
+    pub ca_pem: Option<String>,
 }
 
 /// External Silicon service configuration.
@@ -223,12 +243,24 @@ pub struct LimitSettings {
     pub idempotency_ttl: Duration,
 }
 
+/// How the worker sends email.
+#[derive(Clone, Debug)]
+pub struct EmailSettings {
+    /// `COMMIT_POSTMARK_SERVER_TOKEN`. Without it no email leaves and each try counts as failed.
+    pub token: Option<SecretString>,
+    /// Where messages are posted: Postmark, or a stand-in in tests.
+    pub endpoint: Url,
+}
+
 /// Outbox worker policy.
 #[derive(Clone, Debug)]
 pub struct WorkerSettings {
+    /// Where the worker answers `/healthz` and `/readyz`; `None` answers nowhere.
+    pub health_addr: Option<SocketAddr>,
     /// Maximum events recovered or considered in one database batch.
     pub batch_size: NonZeroUsize,
-    /// Maximum webhook requests executing concurrently in one worker replica.
+    /// Maximum webhook requests executing concurrently in one worker replica. Each holds a
+    /// database connection, so the worker lowers it when the pool is too small.
     pub delivery_concurrency: NonZeroUsize,
     /// Delay between empty polls.
     pub poll_interval: Duration,
@@ -294,7 +326,7 @@ impl Settings {
     fn load_from_env(runtime_profile: RuntimeProfile) -> Result<Self, SettingsError> {
         let environment_value = optional("COMMIT_ENVIRONMENT");
         let environment = environment_from_value(environment_value.as_deref())?;
-        let database = DatabaseSettings::runtime(environment)?;
+        let database = DatabaseSettings::runtime(environment, runtime_profile)?;
         let server = match runtime_profile {
             RuntimeProfile::Api => load_api_server_settings(environment)?,
             RuntimeProfile::Worker => inactive_server_settings()?,
@@ -314,8 +346,11 @@ impl Settings {
         validate_domain_limit_caps(&limits)?;
 
         let worker = WorkerSettings {
+            health_addr: optional("COMMIT_WORKER_BIND_ADDR")
+                .map(|_| parse_or("COMMIT_WORKER_BIND_ADDR", ""))
+                .transpose()?,
             batch_size: parse_or("COMMIT_WORKER_BATCH_SIZE", "100")?,
-            delivery_concurrency: parse_or("COMMIT_WORKER_DELIVERY_CONCURRENCY", "16")?,
+            delivery_concurrency: parse_or("COMMIT_WORKER_DELIVERY_CONCURRENCY", "3")?,
             poll_interval: duration_millis("COMMIT_WORKER_POLL_INTERVAL_MS", 1_000)?,
             lease_duration: duration_secs("COMMIT_WORKER_LEASE_SECONDS", 30)?,
             max_attempts: parse_or("COMMIT_WORKER_MAX_ATTEMPTS", "12")?,
@@ -337,6 +372,11 @@ impl Settings {
             )?,
         };
         validate_worker_settings(&limits, &worker, integrations.request_timeout)?;
+        let email = match runtime_profile {
+            // The API never sends email and never reads the credential for it.
+            RuntimeProfile::Api => None,
+            RuntimeProfile::Worker => Some(load_email_settings(environment, optional)?),
+        };
 
         Ok(Self {
             runtime_profile,
@@ -346,9 +386,32 @@ impl Settings {
             integrations,
             limits,
             worker,
+            email,
             log_filter: value_or("COMMIT_LOG", "silicon_commit=info,tower_http=info"),
         })
     }
+}
+
+/// Postmark's address. Only a test process may post its messages to another one.
+fn load_email_settings(
+    environment: RuntimeEnvironment,
+    get: impl Fn(&'static str) -> Option<String>,
+) -> Result<EmailSettings, SettingsError> {
+    const TEST_ENDPOINT: &str = "COMMIT_TEST_EMAIL_URL";
+    const POSTMARK: &str = "https://api.postmarkapp.com/email";
+    let endpoint = get(TEST_ENDPOINT);
+    if endpoint.is_some() && environment != RuntimeEnvironment::Test {
+        return Err(invalid(
+            TEST_ENDPOINT,
+            "is only for tests: it needs COMMIT_ENVIRONMENT=test",
+        ));
+    }
+    let endpoint = Url::parse(endpoint.as_deref().unwrap_or(POSTMARK))
+        .map_err(|error| invalid(TEST_ENDPOINT, error.to_string()))?;
+    Ok(EmailSettings {
+        token: get("COMMIT_POSTMARK_SERVER_TOKEN").map(SecretString::from),
+        endpoint,
+    })
 }
 
 fn load_api_server_settings(
@@ -361,8 +424,10 @@ fn load_api_server_settings(
         request_timeout: duration_secs("COMMIT_REQUEST_TIMEOUT_SECONDS", 15)?,
         max_body_bytes: parse_or("COMMIT_MAX_BODY_BYTES", "1048576")?,
         concurrency_limit: parse_or("COMMIT_CONCURRENCY_LIMIT", "1024")?,
-        shutdown_timeout: duration_secs("COMMIT_SHUTDOWN_TIMEOUT_SECONDS", 30)?,
+        shutdown_delay: Duration::from_secs(parse_or("COMMIT_SHUTDOWN_DELAY_SECONDS", "5")?),
+        shutdown_timeout: load_shutdown_timeout()?,
     };
+    validate_shutdown(settings.shutdown_delay, settings.shutdown_timeout)?;
     validate_public_base_url(environment, &settings.public_base_url)?;
     for origin in &settings.cors_allowed_origins {
         if environment == RuntimeEnvironment::Production && origin.scheme() != "https" {
@@ -392,10 +457,26 @@ fn inactive_server_settings() -> Result<ServerSettings, SettingsError> {
         request_timeout: Duration::from_secs(15),
         max_body_bytes: 1,
         concurrency_limit: 1,
-        // Shutdown policy is process-wide even though workers do not expose
-        // an HTTP listener.
-        shutdown_timeout: duration_secs("COMMIT_SHUTDOWN_TIMEOUT_SECONDS", 30)?,
+        // Nobody waits for the worker to be taken out of a load balancer.
+        shutdown_delay: Duration::ZERO,
+        shutdown_timeout: load_shutdown_timeout()?,
     })
+}
+
+/// Everything a process does after it was asked to stop fits into this. A pod is killed after
+/// 30 seconds.
+fn load_shutdown_timeout() -> Result<Duration, SettingsError> {
+    duration_secs("COMMIT_SHUTDOWN_TIMEOUT_SECONDS", 25)
+}
+
+fn validate_shutdown(delay: Duration, timeout: Duration) -> Result<(), SettingsError> {
+    if delay >= timeout {
+        return Err(invalid(
+            "COMMIT_SHUTDOWN_DELAY_SECONDS",
+            "must be lower than COMMIT_SHUTDOWN_TIMEOUT_SECONDS, which includes it",
+        ));
+    }
+    Ok(())
 }
 
 fn load_integrations(
@@ -752,6 +833,7 @@ impl MigrationSettings {
             min_connections: 0,
             acquire_timeout: duration_secs("COMMIT_DATABASE_ACQUIRE_TIMEOUT_SECONDS", 3)?,
             statement_timeout: duration_secs("COMMIT_MIGRATION_STATEMENT_TIMEOUT_SECONDS", 300)?,
+            ca_pem: load_database_ca()?,
         };
         validate_i64_quantity(
             "COMMIT_MIGRATION_STATEMENT_TIMEOUT_SECONDS",
@@ -761,21 +843,57 @@ impl MigrationSettings {
             environment,
             database,
             schema_owner,
+            runtime_roles: load_runtime_roles(optional)?,
             log_filter: value_or("COMMIT_LOG", "silicon_commit=info"),
         })
     }
 }
 
+/// The address of the program's own database user, and the variable it came from. The API also has
+/// a name of its own for it, so that one list of secrets can hold the addresses of several users.
+fn runtime_database_url(
+    profile: RuntimeProfile,
+    get: impl Fn(&'static str) -> Option<String>,
+) -> Result<(&'static str, String), SettingsError> {
+    const SHARED: &str = "COMMIT_DATABASE_URL";
+    let own = match profile {
+        RuntimeProfile::Api => Some("COMMIT_API_DATABASE_URL"),
+        RuntimeProfile::Worker => None,
+    };
+    own.into_iter()
+        .chain([SHARED])
+        .find_map(|name| get(name).map(|url| (name, url)))
+        .ok_or(SettingsError::Missing(SHARED))
+}
+
+/// Both names or none (`get` reads one variable).
+fn load_runtime_roles(
+    get: impl Fn(&'static str) -> Option<String>,
+) -> Result<Option<RuntimeRoles>, SettingsError> {
+    const API: &str = "COMMIT_API_DATABASE_ROLE";
+    const WORKER: &str = "COMMIT_WORKER_DATABASE_ROLE";
+    match (get(API), get(WORKER)) {
+        (Some(api), Some(worker)) => Ok(Some(RuntimeRoles { api, worker })),
+        (None, None) => Ok(None),
+        (Some(_), None) => Err(SettingsError::Missing(WORKER)),
+        (None, Some(_)) => Err(SettingsError::Missing(API)),
+    }
+}
+
 impl DatabaseSettings {
-    fn runtime(environment: RuntimeEnvironment) -> Result<Self, SettingsError> {
-        let url = required("COMMIT_DATABASE_URL")?;
-        validate_database_transport(environment, &url, "COMMIT_DATABASE_URL")?;
+    fn runtime(
+        environment: RuntimeEnvironment,
+        profile: RuntimeProfile,
+    ) -> Result<Self, SettingsError> {
+        let (name, url) = runtime_database_url(profile, optional)?;
+        validate_database_transport(environment, &url, name)?;
         let settings = Self {
             url: SecretString::from(url),
-            max_connections: parse_or("COMMIT_DATABASE_MAX_CONNECTIONS", "16")?,
+            max_connections: parse_or("COMMIT_DATABASE_MAX_CONNECTIONS", "5")?,
             min_connections: parse_or("COMMIT_DATABASE_MIN_CONNECTIONS", "1")?,
             acquire_timeout: duration_secs("COMMIT_DATABASE_ACQUIRE_TIMEOUT_SECONDS", 3)?,
             statement_timeout: duration_secs("COMMIT_DATABASE_STATEMENT_TIMEOUT_SECONDS", 10)?,
+            ca_pem: load_database_ca()?,
         };
         if settings.min_connections >= settings.max_connections.get() {
             return Err(invalid(
@@ -789,6 +907,18 @@ impl DatabaseSettings {
         )?;
         Ok(settings)
     }
+}
+
+fn load_database_ca() -> Result<Option<String>, SettingsError> {
+    const NAME: &str = "COMMIT_DATABASE_CA_PEM";
+    let pem = optional(NAME);
+    if pem
+        .as_deref()
+        .is_some_and(|pem| !pem.contains("-----BEGIN CERTIFICATE-----"))
+    {
+        return Err(invalid(NAME, "must hold certificates in PEM form"));
+    }
+    Ok(pem)
 }
 
 fn validate_integrations(
@@ -1064,11 +1194,12 @@ mod tests {
     use url::Url;
 
     use super::{
-        AccountsSettings, IntegrationSettings, LimitSettings, ProofIssuers, RuntimeEnvironment,
-        RuntimeProfile, SettingsError, WorkerSettings, accounts_addresses, environment_from_value,
-        parse_accounts_origin, parse_url_value, public_base_url_of, validate_database_transport,
-        validate_domain_limit_caps, validate_i64_quantity, validate_integrations,
-        validate_public_base_url, validate_worker_settings,
+        AccountsSettings, IntegrationSettings, LimitSettings, ProofIssuers, RETIRED_VARIABLES,
+        RuntimeEnvironment, RuntimeProfile, SettingsError, WorkerSettings, accounts_addresses,
+        environment_from_value, load_email_settings, parse_accounts_origin, parse_url_value,
+        public_base_url_of, validate_database_transport, validate_domain_limit_caps,
+        validate_i64_quantity, validate_integrations, validate_public_base_url, validate_shutdown,
+        validate_worker_settings,
     };
 
     #[test]
@@ -1121,6 +1252,106 @@ mod tests {
             ),
             Err(SettingsError::Missing("COMMIT_APP_SECRET"))
         ));
+    }
+
+    #[test]
+    fn the_api_prefers_the_address_with_its_own_name() {
+        let named = |profile, names: &'static [&'static str]| {
+            runtime_database_url(profile, move |name| {
+                names.contains(&name).then(|| name.to_owned())
+            })
+            .map(|(name, _)| name)
+            .ok()
+        };
+        let both = &["COMMIT_DATABASE_URL", "COMMIT_API_DATABASE_URL"];
+        assert_eq!(
+            named(RuntimeProfile::Api, both),
+            Some("COMMIT_API_DATABASE_URL")
+        );
+        assert_eq!(
+            named(RuntimeProfile::Worker, both),
+            Some("COMMIT_DATABASE_URL")
+        );
+        assert_eq!(
+            named(RuntimeProfile::Api, &["COMMIT_DATABASE_URL"]),
+            Some("COMMIT_DATABASE_URL")
+        );
+        assert_eq!(
+            named(RuntimeProfile::Worker, &["COMMIT_API_DATABASE_URL"]),
+            None
+        );
+    }
+
+    #[test]
+    fn the_runtime_users_are_named_together() {
+        let named = |names: &'static [&'static str]| {
+            load_runtime_roles(move |name| names.contains(&name).then(|| name.to_lowercase()))
+        };
+        assert!(matches!(named(&[]), Ok(None)));
+        assert!(matches!(
+            named(&["COMMIT_API_DATABASE_ROLE"]),
+            Err(SettingsError::Missing("COMMIT_WORKER_DATABASE_ROLE"))
+        ));
+        assert!(matches!(
+            named(&["COMMIT_WORKER_DATABASE_ROLE"]),
+            Err(SettingsError::Missing("COMMIT_API_DATABASE_ROLE"))
+        ));
+        assert!(matches!(
+            named(&["COMMIT_API_DATABASE_ROLE", "COMMIT_WORKER_DATABASE_ROLE"]),
+            Ok(Some(RuntimeRoles { api, worker }))
+                if api == "commit_api_database_role" && worker == "commit_worker_database_role"
+        ));
+    }
+
+    #[test]
+    fn only_a_test_process_may_send_email_to_another_address() {
+        let elsewhere = |name: &'static str| {
+            (name == "COMMIT_TEST_EMAIL_URL").then(|| "https://mail.test/email".to_owned())
+        };
+        for refused in [
+            RuntimeEnvironment::Production,
+            RuntimeEnvironment::Development,
+        ] {
+            assert!(matches!(
+                load_email_settings(refused, elsewhere),
+                Err(SettingsError::Invalid {
+                    name: "COMMIT_TEST_EMAIL_URL",
+                    ..
+                })
+            ));
+        }
+        let test = load_email_settings(RuntimeEnvironment::Test, elsewhere);
+        assert!(test.is_ok_and(|email| email.endpoint.host_str() == Some("mail.test")));
+        let normal = load_email_settings(RuntimeEnvironment::Production, |_| None);
+        assert!(normal.is_ok_and(|email| {
+            email.token.is_none() && email.endpoint.host_str() == Some("api.postmarkapp.com")
+        }));
+    }
+
+    #[test]
+    fn the_shutdown_delay_must_fit_into_the_whole_shutdown() {
+        let seconds = Duration::from_secs;
+        assert!(validate_shutdown(seconds(5), seconds(25)).is_ok());
+        assert!(validate_shutdown(Duration::ZERO, seconds(1)).is_ok());
+        assert!(validate_shutdown(seconds(25), seconds(25)).is_err());
+    }
+
+    /// `.env.example` is where people look a setting up, so it names every one the code reads.
+    #[test]
+    fn the_example_lists_every_setting() {
+        let example = include_str!("../.env.example");
+        let read = include_str!("config.rs")
+            .split('"')
+            .chain(include_str!("../client/src/endpoints.rs").split('"'))
+            .filter(|name| name.starts_with("COMMIT_") || name.starts_with("SILICON_"))
+            .filter(|name| {
+                name.bytes()
+                    .all(|byte| byte.is_ascii_uppercase() || byte == b'_')
+            })
+            .filter(|name| !RETIRED_VARIABLES.contains(name));
+        for name in read {
+            assert!(example.contains(&format!("{name}=")), "{name} is missing");
+        }
     }
 
     #[test]
@@ -1601,6 +1832,7 @@ mod tests {
 
     fn worker_settings() -> WorkerSettings {
         WorkerSettings {
+            health_addr: None,
             batch_size: nonzero(100),
             delivery_concurrency: nonzero(16),
             poll_interval: Duration::from_secs(1),

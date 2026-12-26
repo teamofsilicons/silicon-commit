@@ -343,6 +343,7 @@ struct Reply {
     headers: HeaderMap,
     body: Value,
 }
+        shutdown_delay: Duration::ZERO,
 
 impl Reply {
     fn code(&self) -> &str {

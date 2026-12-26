@@ -38,6 +38,10 @@ A request, for example `POST /api/v1/todos`:
 deleted accounts. The signature is checked, and each event is applied once.
 
 ## Run and test
+**Stopping.** On SIGTERM `/readyz` answers 503 at once while the API still takes requests for a few seconds, so that a
+load balancer can choose another copy. Then it takes nothing new, finishes what is running, and ends within 25 seconds.
+The worker finishes the webhooks and the email it is sending. `/healthz` stays good all the time and asks nobody.
+
 
 Rust 1.98 and PostgreSQL 16, from the repo's top folder:
 
@@ -62,9 +66,13 @@ Tests that need PostgreSQL are skipped, and still count as passed, unless `COMMI
 | --- | --- |
 | `COMMIT_ENVIRONMENT` | `development`, `test` or `production`. Required. Production insists on HTTPS and verified database TLS. |
 | `COMMIT_BIND_ADDR`, `SILICON_COMMIT_BACKEND_URL` | Where the API listens, and its public address, without a path. |
-| `COMMIT_DATABASE_URL` | The database, for the API and the worker. |
+| `COMMIT_DATABASE_URL` | The database, for the API and the worker. The API reads `COMMIT_API_DATABASE_URL` first. |
+| `COMMIT_DATABASE_MAX_CONNECTIONS` | Connections of one copy, 5 if not set. The worker sends at most two webhooks fewer than that at once. |
 | `COMMIT_MIGRATOR_DATABASE_URL`, `COMMIT_SCHEMA_OWNER` | The database as the schema owner, only for `commit-migrate`. |
 | `SILICON_ACCOUNTS_BACKEND_URL` | The Silicon Accounts backend. When it is not ours, the issuer and sign-in page are read from it at start. |
+| `COMMIT_API_DATABASE_ROLE`, `COMMIT_WORKER_DATABASE_ROLE` | Whose rights `commit-migrate` sets after the migrations. Required by `commit-server migrate`. |
+| `COMMIT_SHUTDOWN_DELAY_SECONDS`, `COMMIT_SHUTDOWN_TIMEOUT_SECONDS` | How long a stopping API still takes requests (5), and when it ends at the latest (25). |
+| `COMMIT_WORKER_BIND_ADDR` | Where the worker answers `/healthz` and `/readyz`. Empty: nowhere. |
 | `SILICON_ACCOUNTS_URL` | The Silicon Accounts pages, only when they are not where its backend says. |
 | `SILICON_CONTACTS_BACKEND_URL`, `SILICON_ORGANIZATIONS_BACKEND_URL` | Silicon Contacts and Silicon Organizations. |
 | `COMMIT_APP_ID`, `COMMIT_APP_SECRET` | Commit's own sign-in at Silicon Accounts (secret). |

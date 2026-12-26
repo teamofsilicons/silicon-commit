@@ -53,6 +53,9 @@ async fn connect_with_search_path(
     let options = PgConnectOptions::from_str(settings.url.expose_secret())?
         .application_name(application_name);
     let statement_timeout_ms = i64::try_from(settings.statement_timeout.as_millis())?;
+    if let Some(ca) = &settings.ca_pem {
+        options = options.ssl_root_cert_from_pem(ca.clone().into_bytes());
+    }
 
     let pool = PgPoolOptions::new()
         .max_connections(settings.max_connections.get())

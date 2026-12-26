@@ -28,6 +28,7 @@ use silicon_commit::{
         TodoStatus,
     },
     error::AppError,
+    shutdown::Stopping,
     worker::retention::{self, RetentionPolicy},
 };
 
@@ -1769,7 +1770,7 @@ async fn retention_redacts_only_expired_tombstone_content() -> anyhow::Result<()
         .await?;
     assert_eq!(removed_replay.rows_affected(), 1);
 
-    let second_cycle = retention::run_cycle(&pool, policy).await?;
+    let second_cycle = retention::run_cycle(&pool, policy, &Stopping::default()).await?;
     assert_eq!(second_cycle.passes, 2);
     assert!(!second_cycle.pass_budget_exhausted);
     assert_eq!(second_cycle.totals.activity_purged, 0);

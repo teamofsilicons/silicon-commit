@@ -1,12 +1,16 @@
 //! HTTP routing and process lifecycle.
 
-use std::{future::IntoFuture as _, sync::Arc, time::Duration};
+use std::{
+    future::{Future, IntoFuture as _},
+    sync::Arc,
+    time::Duration,
+};
 
 use axum::{
     Json, Router,
     extract::{DefaultBodyLimit, Request, State},
     http::{
-        HeaderMap, HeaderName, HeaderValue, Method, StatusCode,
+        HeaderMap, HeaderName, HeaderValue, Method, StatusCode, Version as HttpVersion,
         header::{self, CONTENT_TYPE},
     },
     middleware::{self, Next},
@@ -37,11 +41,13 @@ use crate::{
     },
     config::{RuntimeProfile, ServerSettings, Settings},
     error::AppError,
+    health,
     infrastructure::{
         clients::{ClientBuildError, accounts::AccountsIdentity},
         postgres,
     },
-    request_context, shutdown,
+    request_context,
+    shutdown::{self, Stopping},
 };
 
 mod accounts;
@@ -76,6 +82,7 @@ pub struct AppState {
     pub(crate) accounts_url: String,
     pub(crate) accounts_backend_url: String,
     public_base_url: Url,
+    stopping: Stopping,
 }
 
 impl AppState {
@@ -108,6 +115,7 @@ impl AppState {
             accounts_url: endpoints::ACCOUNTS_URL.to_owned(),
             accounts_backend_url: endpoints::ACCOUNTS_BACKEND_URL.to_owned(),
             public_base_url: normalized_base_url(public_base_url),
+            stopping: Stopping::default(),
         }
     }
 
@@ -325,7 +333,7 @@ pub enum ApiBuildError {
     CorsOrigin,
 }
 
-/// Runs the API listener until shutdown and bounds connection draining.
+/// Runs the API listener until it is asked to stop, then finishes what it began.
 ///
 /// # Errors
 ///
@@ -355,11 +363,32 @@ pub async fn serve(mut settings: Settings) -> anyhow::Result<()> {
     .await?;
     let pool = postgres::connect(&settings.database, "silicon-commit-api").await?;
     let state = AppState::from_settings(&settings, pool)?;
+    let stopping = state.stopping.clone();
     let app = router(state, &settings.server)?;
     let listener = TcpListener::bind(settings.server.bind_addr).await?;
     let local_addr = listener.local_addr()?;
     tracing::info!(%local_addr, "Silicon Commit API listening");
 
+    serve_until(
+        listener,
+        app,
+        &stopping,
+        shutdown::signal(),
+        &settings.server,
+    )
+    .await
+}
+
+/// Serves until `stop` resolves. From then on `/readyz` answers 503 while requests are still
+/// taken for `shutdown_delay`, the time a load balancer needs to choose other copies. Then
+/// nothing new is taken, and running requests may finish until `shutdown_timeout` after `stop`.
+async fn serve_until(
+    listener: TcpListener,
+    app: Router,
+    stopping: &Stopping,
+    stop: impl Future<Output = ()>,
+    settings: &ServerSettings,
+) -> anyhow::Result<()> {
     let (shutdown_sender, shutdown_receiver) = tokio::sync::oneshot::channel::<()>();
     let server = axum::serve(listener, app)
         .with_graceful_shutdown(async move {
@@ -370,10 +399,17 @@ pub async fn serve(mut settings: Settings) -> anyhow::Result<()> {
 
     tokio::select! {
         result = &mut server => result?,
-        () = shutdown::signal() => {
-            tracing::info!("shutdown requested; draining HTTP connections");
+        () = stop => {
+            stopping.begin();
+            let deadline = tokio::time::Instant::now() + settings.shutdown_timeout;
+            tracing::info!("shutdown requested; not ready any more");
+            tokio::select! {
+                result = &mut server => return Ok(result?),
+                () = tokio::time::sleep(settings.shutdown_delay) => {}
+            }
+            tracing::info!("draining HTTP connections");
             let _ = shutdown_sender.send(());
-            match tokio::time::timeout(settings.server.shutdown_timeout, &mut server).await {
+            match tokio::time::timeout_at(deadline, &mut server).await {
                 Ok(result) => result?,
                 Err(_) => return Err(anyhow::anyhow!("HTTP graceful shutdown deadline exceeded")),
             }
@@ -511,6 +547,8 @@ pub fn router(state: AppState, settings: &ServerSettings) -> Result<Router, ApiB
         HeaderName::from_static("x-accounts-signature"),
     ];
     let concurrency = Arc::new(Semaphore::new(settings.concurrency_limit));
+    let health = health::routes(state.pool.clone(), state.stopping.clone());
+    let stopping = state.stopping.clone();
     let product_api = Router::new()
         .nest("/api/v1", api)
         .route("/webhook/", post(webhooks::receive))
@@ -526,8 +564,7 @@ pub fn router(state: AppState, settings: &ServerSettings) -> Result<Router, ApiB
     let app = Router::new()
         .route("/openapi.yaml", get(openapi))
         .route("/interface", get(interface_guide))
-        .route("/healthz", get(health))
-        .route("/readyz", get(readiness))
+        .merge(health)
         .merge(product_api)
         .fallback(not_found)
         .method_not_allowed_fallback(method_not_allowed)
@@ -540,7 +577,11 @@ pub fn router(state: AppState, settings: &ServerSettings) -> Result<Router, ApiB
         .layer(middleware::from_fn(request_id))
         .layer(cors_layer(settings)?)
         .layer(middleware::from_fn(ensure_response_request_id))
-        .layer(middleware::from_fn(no_store));
+        .layer(middleware::from_fn(no_store))
+        .layer(middleware::from_fn_with_state(
+            stopping,
+            close_connection_when_stopping,
+        ));
     Ok(app)
 }
 
@@ -555,24 +596,6 @@ async fn interface_guide() -> impl IntoResponse {
         [(header::CONTENT_TYPE, "text/plain; charset=utf-8")],
         include_str!("../../docs/INTERFACES.md"),
     )
-}
-
-async fn health() -> Json<Health> {
-    Json(Health { status: "ok" })
-}
-
-async fn readiness(State(state): State<AppState>) -> Response {
-    if postgres::ready(&state.pool).await {
-        Json(Health { status: "ready" }).into_response()
-    } else {
-        (
-            StatusCode::SERVICE_UNAVAILABLE,
-            Json(Health {
-                status: "not_ready",
-            }),
-        )
-            .into_response()
-    }
 }
 
 async fn version() -> Json<Version> {
@@ -591,11 +614,6 @@ async fn not_found() -> AppError {
 
 async fn method_not_allowed() -> AppError {
     AppError::MethodNotAllowed
-}
-
-#[derive(Debug, Serialize)]
-struct Health {
-    status: &'static str,
 }
 
 #[derive(Debug, Serialize)]
@@ -639,6 +657,23 @@ async fn no_store(request: Request, next: Next) -> Response {
     response
         .headers_mut()
         .insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    response
+}
+
+/// Asks HTTP/1 clients to open their next connection elsewhere, so that none sends a request
+/// on a connection this copy is about to close.
+async fn close_connection_when_stopping(
+    State(stopping): State<Stopping>,
+    request: Request,
+    next: Next,
+) -> Response {
+    let one_connection_per_request = request.version() <= HttpVersion::HTTP_11;
+    let mut response = next.run(request).await;
+    if one_connection_per_request && stopping.is_set() {
+        response
+            .headers_mut()
+            .insert(header::CONNECTION, HeaderValue::from_static("close"));
+    }
     response
 }
 
@@ -1561,6 +1596,97 @@ mod tests {
         Ok(())
     }
 
+    /// The status line and headers of a plain HTTP/1.1 request on its own connection.
+    async fn raw_request(address: std::net::SocketAddr, path: &str) -> anyhow::Result<String> {
+        use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
+
+        let mut connection = tokio::net::TcpStream::connect(address).await?;
+        let request = format!(
+            "GET {path} HTTP/1.1\r\nhost: commit.example\r\nauthorization: Bearer eyJ.test.token\r\n\r\n"
+        );
+        connection.write_all(request.as_bytes()).await?;
+        let mut answer = vec![0; 4_096];
+        let length = connection.read(&mut answer).await?;
+        Ok(String::from_utf8_lossy(&answer[..length]).to_ascii_lowercase())
+    }
+
+    #[tokio::test]
+    async fn stopping_answers_not_ready_then_finishes_running_requests() -> anyhow::Result<()> {
+        let identity = Arc::new(BlockingIdentity::new());
+        let state = test_state(Arc::clone(&identity))?;
+        let stopping = state.stopping.clone();
+        let mut settings = test_server_settings(64)?;
+        settings.request_timeout = Duration::from_secs(5);
+        settings.shutdown_delay = Duration::from_millis(400);
+        settings.shutdown_timeout = Duration::from_secs(5);
+        let app = router(state, &settings)?;
+        let listener = TcpListener::bind("127.0.0.1:0").await?;
+        let address = listener.local_addr()?;
+        let (stop, stopped) = tokio::sync::oneshot::channel::<()>();
+        let server = tokio::spawn(async move {
+            let stop = async move {
+                let _ = stopped.await;
+            };
+            serve_until(listener, app, &stopping, stop, &settings).await
+        });
+
+        let running = tokio::spawn(async move { raw_request(address, "/api/v1/todos").await });
+        tokio::time::timeout(Duration::from_secs(1), identity.entered.acquire())
+            .await??
+            .forget();
+        assert!(
+            !raw_request(address, "/healthz")
+                .await?
+                .contains("connection: close")
+        );
+
+        let _ = stop.send(());
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        // Still accepting, but no longer ready, and clients are asked to go elsewhere.
+        let ready = raw_request(address, "/readyz").await?;
+        assert!(ready.starts_with("http/1.1 503"), "{ready}");
+        let alive = raw_request(address, "/healthz").await?;
+        assert!(alive.starts_with("http/1.1 200"), "{alive}");
+        assert!(alive.contains("connection: close"), "{alive}");
+
+        tokio::time::sleep(Duration::from_millis(600)).await;
+        assert!(raw_request(address, "/healthz").await.is_err());
+        assert!(!server.is_finished());
+
+        identity.release.add_permits(1);
+        let answer = running.await??;
+        assert!(answer.starts_with("http/1.1 403"), "{answer}");
+        tokio::time::timeout(Duration::from_secs(1), server).await???;
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn stopping_gives_up_on_a_request_at_the_deadline() -> anyhow::Result<()> {
+        let identity = Arc::new(BlockingIdentity::new());
+        let state = test_state(Arc::clone(&identity))?;
+        let stopping = state.stopping.clone();
+        let mut settings = test_server_settings(64)?;
+        settings.request_timeout = Duration::from_secs(5);
+        settings.shutdown_delay = Duration::from_millis(100);
+        settings.shutdown_timeout = Duration::from_millis(300);
+        let app = router(state, &settings)?;
+        let listener = TcpListener::bind("127.0.0.1:0").await?;
+        let address = listener.local_addr()?;
+        let running = tokio::spawn(async move { raw_request(address, "/api/v1/todos").await });
+        let stop = async {
+            if let Ok(entered) = identity.entered.acquire().await {
+                entered.forget();
+            }
+        };
+
+        let started = std::time::Instant::now();
+        let result = serve_until(listener, app, &stopping, stop, &settings).await;
+        assert!(result.is_err());
+        assert!(started.elapsed() < Duration::from_secs(2));
+        running.abort();
+        Ok(())
+    }
+
     fn test_state<I>(identity: Arc<I>) -> anyhow::Result<AppState>
     where
         I: IdentityProvider + 'static,
@@ -1625,6 +1751,7 @@ mod tests {
             request_timeout: Duration::from_secs(1),
             max_body_bytes,
             concurrency_limit: 8,
+            shutdown_delay: Duration::ZERO,
             shutdown_timeout: Duration::from_secs(1),
         })
     }
