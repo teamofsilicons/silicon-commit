@@ -12,7 +12,7 @@ containers=(api-1 api-2 worker-1 worker-2 migrate db tools)
 remove_everything() {
   docker rm -fv "${containers[@]/#/commit-pods-}" >/dev/null 2>&1 || true
   docker network rm commit-pods-net >/dev/null 2>&1 || true
-  docker volume rm commit-pods-shared >/dev/null 2>&1 || true
+  docker volume rm commit-pods-shared commit-pods-certificates >/dev/null 2>&1 || true
 }
 
 finish() {
@@ -51,8 +51,10 @@ start_surroundings() {
   docker volume create commit-pods-shared >/dev/null
   TEST_SECRET=$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')
 
+  docker volume create commit-pods-certificates >/dev/null
   # The stand-in for Silicon Accounts, Organizations, Postmark and a Silicon's webhook. The checks run in it too.
-  docker create --name commit-pods-tools --network commit-pods-net -v commit-pods-shared:/shared -e TEST_SECRET="$TEST_SECRET" \
+  docker create --name commit-pods-tools --network commit-pods-net -e TEST_SECRET="$TEST_SECRET" \
+    -v commit-pods-shared:/shared -v commit-pods-certificates:/certificates \
     --network-alias accounts.test --network-alias organizations.test --network-alias contacts.test \
     --network-alias mail.test --network-alias hook.test \
     python:3.13-slim sh -c 'pip install -q --root-user-action=ignore pyyaml==6.0.3 && exec python3 /test/stand_in.py' >/dev/null
@@ -83,7 +85,7 @@ pod_options() {
   local setting
   options=(--network commit-pods-net --read-only --tmpfs /tmp --user 65532:65532 --cap-drop ALL
     --security-opt no-new-privileges --memory 256m --stop-timeout 30 --entrypoint /server
-    -v commit-pods-shared:/shared:ro -e SSL_CERT_FILE=/shared/web-ca.pem)
+    -v commit-pods-certificates:/certificates:ro -v commit-pods-shared:/shared:ro -e SSL_CERT_FILE=/shared/web-ca.pem)
   while IFS= read -r -d '' setting; do options+=(-e "$setting"); done < <(tools values.py "$1")
   [ "${options[${#options[@]}-1]}" != SSL_CERT_FILE=/shared/web-ca.pem ]
 }

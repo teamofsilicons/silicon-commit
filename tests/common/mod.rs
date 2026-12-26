@@ -51,7 +51,6 @@ pub async fn test_pool() -> anyhow::Result<Option<PgPool>> {
         min_connections: 0,
         acquire_timeout: Duration::from_secs(5),
         statement_timeout: Duration::from_secs(30),
-        ca_pem: None,
     };
     let migration_pool = postgres::connect_migrator(&settings, "commit-integration-migrator")
         .await

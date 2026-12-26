@@ -15,7 +15,7 @@ import time
 import urllib.parse
 import uuid
 
-SHARED = pathlib.Path("/shared")  # a volume: the copies read the certificates from it
+SHARED = pathlib.Path("/shared")  # a volume: the copies read the certificate for our other services from it
 PRIVATE = pathlib.Path("/tmp/stand-in")
 ISSUER = "https://accounts.test"
 SLOW = 7  # seconds Silicon Organizations needs for Dora
@@ -208,6 +208,8 @@ if __name__ == "__main__":
     PRIVATE.mkdir()
     openssl("genpkey", "-algorithm", "ed25519", "-out", PRIVATE / "token.key")
     certificate("db", ["db.test"])
+    # Every pod has the certificates of its database's authority in this file.
+    pathlib.Path("/certificates/rds.pem").write_bytes((SHARED / "db-ca.pem").read_bytes())
     certificate("web", ["accounts.test", "organizations.test", "contacts.test", "mail.test", "hook.test"])
     tls = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
     tls.load_cert_chain(SHARED / "web.crt", SHARED / "web.key")

@@ -116,9 +116,6 @@ pub struct DatabaseSettings {
     pub acquire_timeout: Duration,
     /// Database statement deadline.
     pub statement_timeout: Duration,
-    /// Certificates (PEM) of the authority that signed the database's certificate, for a
-    /// place without files. It replaces an `sslrootcert` file named in the URL.
-    pub ca_pem: Option<String>,
 }
 
 /// External Silicon service configuration.
@@ -833,7 +830,6 @@ impl MigrationSettings {
             min_connections: 0,
             acquire_timeout: duration_secs("COMMIT_DATABASE_ACQUIRE_TIMEOUT_SECONDS", 3)?,
             statement_timeout: duration_secs("COMMIT_MIGRATION_STATEMENT_TIMEOUT_SECONDS", 300)?,
-            ca_pem: load_database_ca()?,
         };
         validate_i64_quantity(
             "COMMIT_MIGRATION_STATEMENT_TIMEOUT_SECONDS",
@@ -893,7 +889,6 @@ impl DatabaseSettings {
             min_connections: parse_or("COMMIT_DATABASE_MIN_CONNECTIONS", "1")?,
             acquire_timeout: duration_secs("COMMIT_DATABASE_ACQUIRE_TIMEOUT_SECONDS", 3)?,
             statement_timeout: duration_secs("COMMIT_DATABASE_STATEMENT_TIMEOUT_SECONDS", 10)?,
-            ca_pem: load_database_ca()?,
         };
         if settings.min_connections >= settings.max_connections.get() {
             return Err(invalid(
@@ -907,18 +902,6 @@ impl DatabaseSettings {
         )?;
         Ok(settings)
     }
-}
-
-fn load_database_ca() -> Result<Option<String>, SettingsError> {
-    const NAME: &str = "COMMIT_DATABASE_CA_PEM";
-    let pem = optional(NAME);
-    if pem
-        .as_deref()
-        .is_some_and(|pem| !pem.contains("-----BEGIN CERTIFICATE-----"))
-    {
-        return Err(invalid(NAME, "must hold certificates in PEM form"));
-    }
-    Ok(pem)
 }
 
 fn validate_integrations(

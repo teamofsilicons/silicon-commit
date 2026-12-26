@@ -61,9 +61,8 @@ starts each program with exactly the names in `pod.yaml`, so a missing one shows
 
 ## Things that surprise people
 
-- Every database address must end in `?sslmode=verify-full`. The certificate authority of RDS is not one of those a
-  computer knows by itself: put the certificates of its region (`<region>-bundle.pem` from AWS) into
-  `COMMIT_DATABASE_CA_PEM`. The bundle for all regions is too big for a setting.
+- Every database address must end in `?sslmode=verify-full&sslrootcert=/certificates/rds.pem`. That file holds Amazon's
+  certificates and is in every pod, because no computer knows the authority of RDS by itself.
 - `migrate` must sign in as the owner of the database, and everything in the schema `commit` must belong to that user.
   So restore a copied database as `commit`.
 - A worker that is killed, not stopped, may send what it was sending a second time. Webhooks carry the same

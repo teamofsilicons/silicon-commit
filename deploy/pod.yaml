@@ -13,7 +13,8 @@ needs:
   valkey: false
   other: []
 
-# Every address of the database ends in ?sslmode=verify-full. The program refuses anything weaker in production.
+# Every address of the database ends in ?sslmode=verify-full&sslrootcert=/certificates/rds.pem, the file with Amazon's
+# certificates that every pod has. The program refuses anything weaker than verify-full in production.
 env:
   COMMIT_ENVIRONMENT: "production, also for staging: it switches the safety checks on"
   SILICON_COMMIT_BACKEND_URL: Commit's own address, https://backend.commit.teamofsilicons.com
@@ -23,7 +24,6 @@ env:
   COMMIT_SCHEMA_OWNER: "The database's owner: commit"
   COMMIT_API_DATABASE_ROLE: "The API's database user: commit_api"
   COMMIT_WORKER_DATABASE_ROLE: "The worker's database user: commit_worker"
-  COMMIT_DATABASE_CA_PEM: The certificates that signed the database's certificate, as PEM text. On RDS the bundle of its region
   COMMIT_PROOF_ISSUERS: Which of our apps may act for a person in Commit, and with which rights
   COMMIT_DATABASE_MAX_CONNECTIONS: Database connections of one copy, 5 if not set
   COMMIT_LOG: How much is logged
@@ -43,8 +43,7 @@ workers:                            # sends webhooks and emails, and deletes wha
 
 # Without COMMIT_PROOF_ISSUERS no other app can act for a person. Without COMMIT_POSTMARK_SERVER_TOKEN no email leaves, and
 # after an hour the waiting ones are given up: only leave it out where no email may leave, such as in a practice copy.
-# Without COMMIT_DATABASE_CA_PEM only the certificate authorities that every computer knows are trusted.
-optional: [COMMIT_DATABASE_CA_PEM, COMMIT_PROOF_ISSUERS, COMMIT_DATABASE_MAX_CONNECTIONS, COMMIT_LOG, COMMIT_POSTMARK_SERVER_TOKEN]
+optional: [COMMIT_PROOF_ISSUERS, COMMIT_DATABASE_MAX_CONNECTIONS, COMMIT_LOG, COMMIT_POSTMARK_SERVER_TOKEN]
 
 calls: [accounts, contacts, organizations]     # and api.postmarkapp.com, and the webhooks of Silicons anywhere on the internet
 size: { cpu: 100m, memory: 128Mi, memory_limit: 256Mi }

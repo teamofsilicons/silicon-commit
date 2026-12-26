@@ -13,7 +13,8 @@ SECRET = os.environ["TEST_SECRET"]
 
 
 def database(user):
-    return f"postgres://{user}:{SECRET}@db.test:5432/{os.environ.get('TEST_DATABASE', 'commit')}?sslmode=verify-full"
+    return f"postgres://{user}:{SECRET}@db.test:5432/{os.environ.get('TEST_DATABASE', 'commit')}" \
+           "?sslmode=verify-full&sslrootcert=/certificates/rds.pem"
 
 
 VALUES = {
@@ -25,7 +26,6 @@ VALUES = {
     "COMMIT_SCHEMA_OWNER": "commit",
     "COMMIT_API_DATABASE_ROLE": "commit_api",
     "COMMIT_WORKER_DATABASE_ROLE": "commit_worker",
-    "COMMIT_DATABASE_CA_PEM": pathlib.Path("/shared/db-ca.pem").read_text(),
     "COMMIT_PROOF_ISSUERS": "commit.todos.list=interface",
     "COMMIT_DATABASE_MAX_CONNECTIONS": "5",
     "COMMIT_LOG": "silicon_commit=info",

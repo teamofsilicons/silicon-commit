@@ -51,11 +51,8 @@ async fn connect_with_search_path(
     application_name: &str,
     search_path: &'static str,
 ) -> anyhow::Result<PgPool> {
-    let mut options = PgConnectOptions::from_str(settings.url.expose_secret())?
+    let options = PgConnectOptions::from_str(settings.url.expose_secret())?
         .application_name(application_name);
-    if let Some(ca) = &settings.ca_pem {
-        options = options.ssl_root_cert_from_pem(ca.clone().into_bytes());
-    }
     let statement_timeout_ms = i64::try_from(settings.statement_timeout.as_millis())?;
 
     let pool = PgPoolOptions::new()
