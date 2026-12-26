@@ -11,7 +11,7 @@ import time
 import uuid
 from http.client import HTTPException
 
-from client import accounts_event, at_stand_in, call, calls, expect, send, until, webhook
+from client import TOKENS, accounts_event, at_stand_in, call, calls, expect, send, until, webhook
 from stand_in import ADA, BEA, CLEO, DORA, ELI, SCOUT
 
 NOTES = pathlib.Path("/tmp/notes.json")  # what one step keeps for a later one
@@ -65,6 +65,7 @@ def ended():
         assert expect(webhook(1, event), 200)["applied"] is True
         expect(call(2, "GET", "/me", who), 401, ENDED[who["id"]])
         assert expect(webhook(2, event), 200)["applied"] is False, "the same message counted twice"
+    note(ended={who["uuid"]: TOKENS[who["uuid"]] for who in (CLEO, ELI)})
     still_ended()
 
 
@@ -72,6 +73,8 @@ ENDED = {CLEO["id"]: "session_ended", ELI["id"]: "account_deleted"}
 
 
 def still_ended():
+    """The same sign-ins as before: a new one would count again."""
+    TOKENS.update(note()["ended"])
     for who in (CLEO, ELI):
         for copy in (1, 2):
             expect(call(copy, "GET", "/me", who), 401, ENDED[who["id"]])

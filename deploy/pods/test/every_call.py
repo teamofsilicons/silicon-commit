@@ -327,7 +327,9 @@ def choices(board):
     for status in ("in_progress", "blocked", "canceled", "yet_to_start"):
         change(f"/projects/{project}", {"status": status})
     change(f"/projects/{project}", {"private": True, "description": "Changed " + MARK, "attachments": files[:1]})
-    for people in ({"silicon_ids": []}, {"carbon_ids": []}, {"team_ids": []}, {"silicon_ids": [ROBO["id"]], "carbon_ids": [GUS["id"]]}):
+    done("PATCH", f"/projects/{project}", {"carbon_ids": []}, 422)  # its owner stays in it
+    everybody = {"silicon_ids": [ROBO["id"]], "carbon_ids": [FAY["id"], GUS["id"]]}
+    for people in ({"silicon_ids": []}, {"carbon_ids": [FAY["id"]]}, {"team_ids": []}, everybody):
         done("PATCH", f"/projects/{project}", people)
     task = f"/projects/{project}/tasks/" + done("POST", f"/projects/{project}/tasks", inner, 201)["id"]
     done("POST", f"/projects/{project}/tasks", common | {"title": "Child " + MARK, "parent_task_id": task.rsplit("/", 1)[1],
@@ -363,9 +365,10 @@ def proofs():
 
 def accounts_webhook():
     covered.add("POST /webhook/")
+    check("Jun signs in", ask("GET", "/me", JUN), 200)
+    time.sleep(1.1)  # an event that is older than what Commit knows about Jun changes nothing, and it counts whole seconds
     renamed = accounts_event("account.id_changed", JUN, membership_id="commit:" + JUN["uuid"], kind="carbon",
                              old_id=JUN["id"], new_id="c:juniper")
-    check("Jun signs in", ask("GET", "/me", JUN), 200)
     check("/webhook/ with a wrong signature", webhook(1, renamed, secret="whsec_wrong"), 401)
     check("/webhook/ with an old signature", webhook(1, renamed, sent_at=time.time() - 900), 401)
     check("/webhook/ without a signature", send("commit-pods-api-1", "POST", "/webhook/", {}, b"{}"), 401)
@@ -398,8 +401,9 @@ def deliveries():
     """The worker sends what the calls above caused, and nothing is left."""
     before = len(calls("webhook"))
     watched = ask("POST", "/todos", ROBO, {"title": "Heard " + MARK, "assigned_to": FAY["id"]}).body
-    check("a change that a Silicon hears about", ask("PATCH", f"/todos/{watched['id']}", FAY, {"status": "completed"}), 200, secret=False)
-    until("the webhook of a change", lambda: len(calls("webhook")) > before)
+    for status in ("in_progress", "completed"):
+        check(f"a Silicon hears about {status}", ask("PATCH", f"/todos/{watched['id']}", FAY, {"status": status}), 200, secret=False)
+    until("the webhooks of two changes", lambda: len(calls("webhook")) >= before + 2)
     until("the emails", lambda: len(calls("email")) >= 3)
     seen = 0
     while seen != (now := len(calls("webhook")) + len(calls("email"))):  # until nothing more arrives
