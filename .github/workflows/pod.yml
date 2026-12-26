@@ -38,6 +38,8 @@ jobs:
       - run: cargo clippy --workspace --all-targets --all-features --locked -- -D warnings
       - run: cargo test --workspace --all-features --locked
       - name: Build the image
-        run: docker build --build-arg GIT_COMMIT_SHA="$GITHUB_SHA" --tag commit-pods-image .
+        run: |
+          docker build --build-arg GIT_COMMIT_SHA="$GITHUB_SHA" --tag commit-pods-image .
+          docker image inspect --format 'The image has {{.Size}} bytes' commit-pods-image
       - name: Two copies together, then every API call
         run: deploy/pods/test.sh commit-pods-image
