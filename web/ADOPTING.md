@@ -27,7 +27,7 @@ Then, in `web/`:
   4180, hook 4200, extend 4220, mcport 4240). Keep every dependency pin as it is.
 - `playwright.config.ts`: the same port as the default of `E2E_PORT`, and the app's service in place of the stub
   (step 6).
-- Keep `components/silicon-ui/`, `vendor/silicon-ui/` and the historical `vendor/uiarc/` MIT attribution, `styles/`, `public/fonts/`,
+- Keep the historical `vendor/uiarc/` MIT attribution, `styles/`, `public/fonts/`,
   `assets/og/` and their licence files exactly as they are.
 
 Check: `pnpm typecheck && pnpm lint && pnpm test` pass before you change anything else.
@@ -155,9 +155,9 @@ The browser calls `/api/<the service's own path>`; the kit forwards it to `APP_A
 
 ## 8. Add Silicon UI components
 
-Use the official registry at `https://ui.teamofsilicons.com/r/{name}.json`, configured as `@silicon-ui` in `components.json`. Components live in `components/silicon-ui/`; read their documentation on `ui.teamofsilicons.com`, including foundation and motion dependencies. Record the source URL and hash in `silicon-ui-registry.json`.
+Import each component from the npm package `@teamofsilicons/silicon-ui`, by its own path (`@teamofsilicons/silicon-ui/button`). Its exact version is in `package.json`, and `app/layout.tsx` loads its `styles.css` before `styles/`. Read the documentation on `ui.teamofsilicons.com`; the package's `components.json` lists every component.
 
-Preserve app-owned layout compatibility tokens in `styles/tokens.css` and the documented keyboard confirmation correction. Review updates before replacing local files. Keep the historical MIT notice for derived application shell styles, plus current upstream attribution.
+Set colours, fonts and corners through tokens in `styles/tokens.css`, where the app-owned layout tokens live too, and stacking through the package's `--layer-*` tokens. The package has no blocks (larger sections): copy those from the site. Read the changelog before an update. Keep the historical MIT notice for derived application shell styles.
 
 ## 9. Copy rules (D9)
 
@@ -189,7 +189,7 @@ Everything a Carbon or Silicon reads: pages, buttons, errors, toasts, `llms.txt`
   `--accent`, `--accent-ink`, `--primary`, `--success`, `--warning`, `--danger`). Brand blue fills only where you act;
   cards rest on a border, not a shadow; shadows only on floating layers. Every text colour pair is 4.5:1 or more in both
   themes.
-- **Density**: controls 36/44/50 px (`--control-height-sm/md/lg`), table rows about 52 px, settings rows 64 px; one
+- **Density**: controls 32/36/40 px (`--control-height-sm/md/lg`), table rows about 52 px, settings rows 64 px; one
   primary action per surface.
 - **Motion**: Silicon UI's tokens (`--duration-*`, `--ease-*`, `motionTokens.spring.*`); things glide and morph rather than
   pop; everything respects reduced motion (the providers set Motion's `reducedMotion: "user"`; CSS transitions sit in
