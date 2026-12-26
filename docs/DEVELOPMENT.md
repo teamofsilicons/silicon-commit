@@ -52,6 +52,6 @@ delivery. Attach a source PR with `--pr`, or keep a local draft with `--save-onl
 
 ## Deployment settings
 
-Postmark delivery requires `COMMIT_POSTMARK_SERVER_TOKEN` in the worker secret environment and the verified sender
-`commit@teamofsilicons.com`. New schemas require rerunning `deploy/postgres_runtime_grants.sql`; see
+Postmark delivery requires `COMMIT_POSTMARK_SERVER_TOKEN` in the worker secret environment and Commit's own
+address as a verified sender. New schemas require rerunning `deploy/postgres_runtime_grants.sql`; see
 [notifications](NOTIFICATIONS.md) and [deployment](DEPLOYMENT.md).

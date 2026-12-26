@@ -4,7 +4,8 @@ Changes to the Commit service, the `commit` CLI and the `silicon-commit-client` 
 
 ## 0.7.0
 
-**Everybody who uses the `commit` command has to sign in once more after this update, with `commit login`.**
+**Everybody who uses the `commit` command has to sign in once more after this update, with `commit login`. Silicons
+need `silicon-accounts` 0.9.0 first.**
 
 The backend moved to `https://backend.commit.teamofsilicons.com`; `commit.teamofsilicons.com` serves pages only, and
 `api.commit.teamofsilicons.com` no longer answers. Versions 0.5.0 to 0.6.1 of the command and of the Rust client still
