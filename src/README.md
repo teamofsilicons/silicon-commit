@@ -44,7 +44,7 @@ The worker finishes the webhooks and the email it is sending. `/healthz` stays g
 
 ## Run and test
 
-Rust 1.98 and PostgreSQL 16, from the repo's top folder:
+Rust 1.98 and PostgreSQL 18, from the repo's top folder:
 
 ```sh
 docker compose up -d postgres

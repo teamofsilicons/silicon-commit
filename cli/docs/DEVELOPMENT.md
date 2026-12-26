@@ -36,7 +36,7 @@ Carbons and Silicons in and runs the end-to-end scenarios (API, CLI, device flow
 packaged CLI, restarts); [`tests/e2e/README.md`](../tests/e2e/README.md) lists what it needs.
 
 `cargo test --workspace --all-targets` runs unit, HTTP, client and CLI tests. Set `COMMIT_TEST_DATABASE_URL` to a
-disposable PostgreSQL 16 database (the role needs CREATEDB for the migration tests) to include the transactional
+disposable PostgreSQL 18 database (the role needs CREATEDB for the migration tests) to include the transactional
 tests; the HTTP tests sign their own EdDSA tokens and serve a local Silicon Accounts double, so no Accounts stack is
 needed.
 

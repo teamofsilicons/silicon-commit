@@ -75,6 +75,10 @@ cargo run --bin commit-migrate
 cargo run --bin commit-api
 ```
 
+The database in `compose.yaml` is PostgreSQL 18 and starts empty. It does not read
+one made with 16: run `commit-migrate` again. The old volume `commit-postgres` stays
+until you remove it yourself.
+
 Point `SILICON_ACCOUNTS_BACKEND_URL` at Silicon Accounts (a local stack may use
 `http://localhost:…`) and set `COMMIT_APP_SECRET`; see
 [Silicon Accounts integration](docs/ACCOUNTS.md).

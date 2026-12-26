@@ -63,7 +63,7 @@ start_surroundings() {
   wait_for "the stand-in" docker exec commit-pods-tools test -f /shared/ready
 
   docker run -d --name commit-pods-db --network commit-pods-net --network-alias db.test -v commit-pods-shared:/shared:ro \
-    -e POSTGRES_PASSWORD="$TEST_SECRET" --entrypoint sh postgres:17-alpine -c '
+    -e POSTGRES_PASSWORD="$TEST_SECRET" --entrypoint sh postgres:18-alpine -c '
       install -o postgres -m 600 /shared/db.key /tmp/db.key
       exec docker-entrypoint.sh postgres -c ssl=on -c ssl_cert_file=/shared/db.crt -c ssl_key_file=/tmp/db.key \
         -c shared_preload_libraries=pg_stat_statements' >/dev/null
