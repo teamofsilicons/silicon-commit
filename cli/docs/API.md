@@ -5,8 +5,9 @@ should include an `Idempotency-Key`; versioned updates use the response ETag in 
 status codes are in [`../openapi.yaml`](../openapi.yaml) and [`../API_DOCS.md`](../API_DOCS.md). Every response
 carries `X-Commit-API-Version: 2` ([contracts](CONTRACTS.md)).
 
-Versions 0.5.0 to 0.6.1 use `https://api.commit.teamofsilicons.com` for Commit and
-`https://accounts.teamofsilicons.com` for Silicon Accounts; the addresses here belong to later versions.
+Versions 0.5.0 to 0.6.1 of the `commit` command and of the Rust client no longer work: they use
+`https://api.commit.teamofsilicons.com`, and that address no longer answers. Update to 0.7.0 or later, which the
+addresses here belong to, and sign in once more.
 
 [Standalone interface guide](https://backend.commit.teamofsilicons.com/api/v1/interface) · [Live OpenAPI contract](https://backend.commit.teamofsilicons.com/api/v1/openapi.yaml)
 

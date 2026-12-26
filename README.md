@@ -243,7 +243,7 @@ revision embedded in the public version response:
 ```sh
 docker build --file deploy/shared-host/Dockerfile \
   --build-arg GIT_COMMIT_SHA="$(git rev-parse HEAD)" \
-  --tag silicon-commit:0.6.1 \
+  --tag silicon-commit:0.7.0 \
   .
 ```
 

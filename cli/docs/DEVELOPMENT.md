@@ -4,8 +4,9 @@ Use the stateless `silicon-commit-client` Rust crate. Keep the backend address a
 token explicit. The same APIs back the CLI and browser. Store accounts by their permanent uuid; `c:`/`si:` ids are
 display data and can change.
 
-Versions 0.5.0 to 0.6.1 use `https://api.commit.teamofsilicons.com` for Commit and
-`https://accounts.teamofsilicons.com` for Silicon Accounts; the addresses here belong to later versions.
+Versions 0.5.0 to 0.6.1 of the `commit` command and of the Rust client no longer work: they use
+`https://api.commit.teamofsilicons.com`, and that address no longer answers. Update to 0.7.0 or later, which the
+addresses here belong to, and sign in once more.
 
 ```rust,ignore
 let client = silicon_commit_client::Client::new("https://backend.commit.teamofsilicons.com")?
@@ -52,6 +53,6 @@ delivery. Attach a source PR with `--pr`, or keep a local draft with `--save-onl
 
 ## Deployment settings
 
-Postmark delivery requires `COMMIT_POSTMARK_SERVER_TOKEN` in the worker secret environment and the verified sender
-`commit@teamofsilicons.com`. New schemas require rerunning `deploy/postgres_runtime_grants.sql`; see
+Postmark delivery requires `COMMIT_POSTMARK_SERVER_TOKEN` in the worker secret environment and Commit's own
+address as a verified sender. New schemas require rerunning `deploy/postgres_runtime_grants.sql`; see
 [notifications](NOTIFICATIONS.md) and [deployment](DEPLOYMENT.md).

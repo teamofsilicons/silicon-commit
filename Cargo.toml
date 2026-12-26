@@ -4,7 +4,7 @@ resolver = "2"
 
 [package]
 name = "silicon-commit"
-version = "0.6.1"
+version = "0.7.0"
 edition = "2024"
 rust-version = "1.98"
 publish = false
@@ -51,10 +51,9 @@ secrecy = { version = "0.10.3", features = ["serde"] }
 serde = { version = "1.0.228", features = ["derive"] }
 serde_json = "1.0.145"
 sha2 = "0.10.9"
-# Not on crates.io yet. Before anything is published, this becomes the plain version again.
-silicon-accounts-client = { version = "0.10.0", git = "https://github.com/teamofsilicons/silicon-accounts", rev = "595da90ad98bf89e1e59ab2104083524ed0bb684" }
+silicon-accounts-client = "0.10.0"
 # Only for the shared list of addresses (client/src/endpoints.rs).
-silicon-commit-client = { version = "0.6.1", path = "client" }
+silicon-commit-client = { version = "0.7.0", path = "client" }
 slug = "0.1.6"
 sqlx = { version = "0.9.1", default-features = false, features = [
   "json",
