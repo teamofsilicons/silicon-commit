@@ -11,7 +11,7 @@ concurrency:
 jobs:
   pod:
     runs-on: ubuntu-24.04-arm
-    timeout-minutes: 60
+    timeout-minutes: 90
     services:
       postgres:
         image: postgres:18-alpine
@@ -43,3 +43,13 @@ jobs:
           docker image inspect --format 'The image has {{.Size}} bytes' commit-pods-image
       - name: Two copies together, then every API call
         run: deploy/pods/test.sh commit-pods-image
+      # Only once, then this step goes: the commit is the last one before people in one call, the resting worker and
+      # the shared access check.
+      - name: Numbers before and after
+        continue-on-error: true
+        run: |
+          git fetch --depth 1 origin 8a2143aac732b87a1b411ab7d8eeb4ec35735dc3
+          git worktree add ../before FETCH_HEAD
+          docker build --tag commit-pods-before ../before
+          deploy/pods/measure.sh commit-pods-before
+          deploy/pods/measure.sh commit-pods-image
