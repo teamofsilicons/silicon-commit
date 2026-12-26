@@ -80,6 +80,7 @@ def subject(headers):
 CALLS = []  # what was sent to Postmark and to the Silicon's webhook: kind, key, sender's address
 ASKED = collections.Counter()  # how often Commit asked, by host and path
 DELAY = {"email": 0.1, "webhook": 0.2, "check": 0}  # check: is this sign-in still good, and which teams is it in
+BUSY = {"webhook": 0}  # how many webhooks the Silicon still refuses
 LOCK = threading.Lock()
 CONTACTS = {}  # Silicon Contacts: what each account saved about others
 
@@ -132,7 +133,7 @@ class StandIn(http.server.BaseHTTPRequestHandler):
         else:
             reply = self.reply(host, urllib.parse.unquote(address.path), body)
         data = json.dumps(reply or {"error": {"code": "account_not_found", "message": "Unknown."}}).encode()
-        self.send_response(200 if reply else 404)
+        self.send_response(503 if reply == BUSY else 200 if reply else 404)
         self.send_header("content-type", "application/json")
         self.send_header("content-length", str(len(data)))
         self.end_headers()
@@ -141,12 +142,18 @@ class StandIn(http.server.BaseHTTPRequestHandler):
     def record(self, kind, key):
         with LOCK:
             CALLS.append([kind, key, self.client_address[0]])
+            if kind == "webhook" and BUSY["webhook"]:
+                BUSY["webhook"] -= 1
+                return BUSY
         time.sleep(DELAY[kind])
         return {"ErrorCode": 0}
 
     def reply(self, host, path, body):
         if path == "/test/calls":
             return {"calls": CALLS, "asked": ASKED}
+        if path == "/test/busy":
+            BUSY.update(json.loads(body))
+            return {"ok": True}
         if path == "/test/delay":
             DELAY.update(json.loads(body))
             return DELAY

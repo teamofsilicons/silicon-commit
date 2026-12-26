@@ -2220,3 +2220,56 @@ async fn shared_email_defaults_queue_completion_without_saved_preferences() -> a
     assert_eq!(saved, 0);
     Ok(())
 }
+
+#[tokio::test]
+async fn the_database_wakes_the_worker_and_says_when_something_is_due() -> anyhow::Result<()> {
+    const INSERT: &str = "INSERT INTO commit.email_jobs (account, kind, recipient, subject, body, next_attempt_at, status) VALUES ($1, 'bug_report', 'nobody@example.test', 'Test', 'Test', now() + make_interval(years => $2), $3)";
+    let Some(pool) = test_pool().await? else {
+        return Ok(());
+    };
+    let world = World::new(&pool);
+    let account = world.carbon("woken").await?;
+    let mut listener = sqlx::postgres::PgListener::connect_with(&pool).await?;
+    listener.listen("commit_worker").await?;
+    let mut tx = pool.begin().await?;
+    let writer: i32 = sqlx::query_scalar("SELECT pg_backend_pid()")
+        .fetch_one(&mut *tx)
+        .await?;
+    // Already sent, so that nothing of it stays for other tests.
+    sqlx::query(INSERT)
+        .bind(account.uuid().as_str())
+        .bind(0)
+        .bind("delivered")
+        .execute(&mut *tx)
+        .await?;
+    tx.commit().await?;
+    tokio::time::timeout(std::time::Duration::from_secs(10), async {
+        while u32::try_from(writer).ok() != Some(listener.recv().await?.process_id()) {}
+        anyhow::Ok(())
+    })
+    .await
+    .context("adding an email did not wake the worker")??;
+
+    // Ten years late counts, twenty years late for somebody unlinked does not.
+    let mut tx = pool.begin().await?;
+    let unlinked = format!("iam:{}:{}", Uuid::new_v4(), Uuid::new_v4());
+    sqlx::query("INSERT INTO commit.accounts (uuid, kind, public_id, status) VALUES ($1, 'carbon', 'c:unlinked', 'unlinked')")
+        .bind(&unlinked)
+        .execute(&mut *tx)
+        .await?;
+    for (who, years) in [(account.uuid().as_str(), -10), (unlinked.as_str(), -20)] {
+        sqlx::query(INSERT)
+            .bind(who)
+            .bind(years)
+            .bind("pending")
+            .execute(&mut *tx)
+            .await?;
+    }
+    let due: Option<f64> = sqlx::query_scalar("SELECT commit.next_delivery_in()")
+        .fetch_one(&mut *tx)
+        .await?;
+    let years = due.unwrap_or_default() / (365.25 * 86_400.0);
+    assert!((-10.1..-9.9).contains(&years), "{years}");
+    tx.rollback().await?;
+    Ok(())
+}

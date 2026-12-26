@@ -68,8 +68,8 @@ starts each program with exactly the names in `pod.yaml`, so a missing one shows
   So restore a copied database as `commit`.
 - A worker that is killed, not stopped, may send what it was sending a second time. Webhooks carry the same
   `Idempotency-Key` then. An email may arrive twice.
-- A webhook that waits for a slow receiver holds one database connection. That is why the worker sends at most two fewer
-  at once than it has connections.
+- A webhook that waits for a slow receiver holds one database connection. That is why the worker sends at most three
+  fewer at once than it has connections. Of those three, one waits for the database to announce new work.
 - Old data is first looked for one hour after a worker started.
 - Without `COMMIT_POSTMARK_SERVER_TOKEN` the worker runs, but every waiting email is given up after 12 tries, one every 5
   minutes. The log says so at the start.

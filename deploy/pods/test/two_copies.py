@@ -120,6 +120,44 @@ def once():
     arrived(DELIVERIES)
 
 
+def change_watched():
+    """One change that Scout hears about. Returns how long its webhook took."""
+    before, start = len(calls("webhook")), time.time()
+    number = note().get("changes", 0) + 1
+    note(changes=number)
+    expect(call(1, "PATCH", f"/todos/{note()['watched']}", ADA, {"status": ("blocked", "in_progress")[number % 2]}), 200)
+    until("the webhook", lambda: len(calls("webhook")) > before, 40)
+    return time.time() - start
+
+
+def wakes():
+    """After six quiet seconds the workers rest for up to 30 seconds, and are woken at once."""
+    time.sleep(6)
+    needed = change_watched()
+    print(f"   a webhook arrived after {needed:.1f} seconds")
+    assert needed < 3
+
+
+def retries():
+    """Three failed tries: the next ones come when they are due (1, 2 and 4 seconds at most), not at the next slow look."""
+    before = len(calls("webhook"))
+    at_stand_in("/test/busy", {"webhook": 3})
+    start = time.time()
+    change_watched()
+    until("the fourth try", lambda: len(calls("webhook")) == before + 4, 40)
+    print(f"   the fourth try came after {time.time() - start:.1f} seconds")
+    assert time.time() - start < 14
+    assert len({key for key, _ in calls("webhook")[before:]}) == 1, "a new key for the same webhook"
+
+
+def not_listening():
+    """The script just closed the connections that hear about new work."""
+    needed = change_watched()
+    print(f"   a webhook arrived after {needed:.1f} seconds")
+    time.sleep(8)
+    assert change_watched() < 3, "the workers do not listen again"
+
+
 def slow_deliveries():
     """Leaves many slow deliveries waiting and returns while the first ones are under way."""
     mark()

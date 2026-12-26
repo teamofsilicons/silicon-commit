@@ -278,7 +278,7 @@ GRANT EXECUTE ON FUNCTION commit.sunset_idle_contracts() TO :"api_role", :"worke
 GRANT SELECT, INSERT, UPDATE ON commit.email_preferences, commit.email_jobs TO :"api_role";
 GRANT UPDATE ON commit.email_jobs TO :"worker_role";
 GRANT SELECT (id,attempts) ON commit.email_jobs TO :"worker_role";
-GRANT EXECUTE ON FUNCTION commit.claim_email() TO :"worker_role";
+GRANT EXECUTE ON FUNCTION commit.claim_email(), commit.next_delivery_in() TO :"worker_role";
 
 GRANT EXECUTE ON FUNCTION commit.lock_notification_access(uuid) TO :"worker_role";
 

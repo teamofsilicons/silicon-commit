@@ -23,8 +23,10 @@ The backend is ready to run as pods, with more than one copy (`deploy/pods/`). F
   `COMMIT_API_DATABASE_ROLE` and `COMMIT_WORKER_DATABASE_ROLE`.
 - Stopping: `/readyz` answers 503 at once, and the API still takes requests for 5 seconds
   (`COMMIT_SHUTDOWN_DELAY_SECONDS`). Everything ends within 25 seconds, before 30.
-- One copy uses at most 5 database connections, before 16 (`COMMIT_DATABASE_MAX_CONNECTIONS`), and the worker sends 3
+- One copy uses at most 5 database connections, before 16 (`COMMIT_DATABASE_MAX_CONNECTIONS`), and the worker sends 2
   webhooks at once, before 16 (`COMMIT_WORKER_DELIVERY_CONCURRENCY`).
+- The worker no longer asks the database every second. Migration 0039 lets the database wake it for a new webhook or
+  email; it also looks when a retry is due, and at least every 30 seconds. Run the grants file after this migration.
 - The worker can answer `/healthz` and `/readyz` (`COMMIT_WORKER_BIND_ADDR`), and `COMMIT_DATABASE_CA_PEM` holds the
   certificates that signed the database's certificate.
 

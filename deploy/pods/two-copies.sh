@@ -36,6 +36,11 @@ say "2. live connections: left out, Commit has none"
 
 say "3. timed work happens once: webhooks and emails with two workers"
 check once
+say "   a resting worker is woken, tries again in time, and works without the connection that wakes it"
+check wakes
+check retries
+[ "$(sql -c "SELECT count(pg_terminate_backend(pid)) FROM pg_stat_activity WHERE usename = 'commit_worker' AND query LIKE 'LISTEN%'")" = 2 ]
+check not_listening
 say "   one worker is stopped in the middle"
 check slow_deliveries
 docker stop commit-pods-worker-1 >/dev/null

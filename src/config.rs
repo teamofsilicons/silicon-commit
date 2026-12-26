@@ -350,7 +350,7 @@ impl Settings {
                 .map(|_| parse_or("COMMIT_WORKER_BIND_ADDR", ""))
                 .transpose()?,
             batch_size: parse_or("COMMIT_WORKER_BATCH_SIZE", "100")?,
-            delivery_concurrency: parse_or("COMMIT_WORKER_DELIVERY_CONCURRENCY", "3")?,
+            delivery_concurrency: parse_or("COMMIT_WORKER_DELIVERY_CONCURRENCY", "2")?,
             poll_interval: duration_millis("COMMIT_WORKER_POLL_INTERVAL_MS", 1_000)?,
             lease_duration: duration_secs("COMMIT_WORKER_LEASE_SECONDS", 30)?,
             max_attempts: parse_or("COMMIT_WORKER_MAX_ATTEMPTS", "12")?,

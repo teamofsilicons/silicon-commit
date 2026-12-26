@@ -1,10 +1,11 @@
 //! Durable notification and retention workers.
 
-use std::{net::SocketAddr, num::NonZeroUsize, sync::Arc};
+use std::{net::SocketAddr, num::NonZeroUsize, sync::Arc, time::Duration};
 
 use sqlx::PgPool;
 use tokio::{
     net::TcpListener,
+    sync::Notify,
     task::{JoinError, JoinSet},
     time::{Instant, MissedTickBehavior, interval, timeout_at},
 };
@@ -20,10 +21,11 @@ use crate::{
 mod email;
 pub mod outbox;
 pub mod retention;
+mod wake;
 
 /// Connections kept free of deliveries: one records results or sends email, one deletes old
-/// data or answers `/readyz`.
-const RESERVED_CONNECTIONS: u32 = 2;
+/// data or answers `/readyz`, one hears about new deliveries.
+const RESERVED_CONNECTIONS: u32 = 3;
 
 /// How many webhooks one worker calls at once. Each keeps a database connection until the
 /// receiver answered, so that access cannot be withdrawn in between. More of them than free
@@ -85,11 +87,13 @@ pub async fn run(settings: Settings) -> anyhow::Result<()> {
         per_poll: policy.batch_size.get(),
         pool: pool.clone(),
         email,
+        shortest_rest: settings.worker.poll_interval,
         stopping: stopping.clone(),
     };
     let retention_policy = retention::RetentionPolicy::from(&settings.worker);
-    let mut poll = interval(settings.worker.poll_interval);
-    poll.set_missed_tick_behavior(MissedTickBehavior::Delay);
+    let added = Arc::new(Notify::new());
+    let listening = tokio::spawn(wake::listen(pool.clone(), Arc::clone(&added)));
+    let mut next_look = Instant::now();
     let mut maintenance = interval(settings.worker.maintenance_interval);
     maintenance.set_missed_tick_behavior(MissedTickBehavior::Delay);
     // Do not make every fresh replica run retention immediately.
@@ -108,12 +112,13 @@ pub async fn run(settings: Settings) -> anyhow::Result<()> {
                 info!("shutdown requested; draining worker jobs");
                 break Instant::now() + settings.server.shutdown_timeout;
             }
-            _ = poll.tick(), if outbox_jobs.is_empty() => {
+            () = wake::next_look(next_look, &added), if outbox_jobs.is_empty() => {
                 outbox_jobs.spawn(deliveries.clone().run());
             }
             result = outbox_jobs.join_next(), if !outbox_jobs.is_empty() => {
                 if let Some(result) = result {
-                    log_outbox_result(result);
+                    let rest = log_outbox_result(result).unwrap_or(settings.worker.poll_interval);
+                    next_look = Instant::now() + rest;
                 }
             }
             _ = maintenance.tick(), if retention_jobs.is_empty() => {
@@ -131,6 +136,9 @@ pub async fn run(settings: Settings) -> anyhow::Result<()> {
         }
     };
 
+    // Gives its connection back.
+    listening.abort();
+    let _ = listening.await;
     if !drain_in_flight(&mut outbox_jobs, &mut retention_jobs, deadline).await {
         let outbox_job_count = outbox_jobs.len();
         let retention_job_count = retention_jobs.len();
@@ -170,7 +178,7 @@ async fn answer_health(
     Ok(())
 }
 
-/// What one poll sends: queued webhooks, a few at a time, and queued emails.
+/// What one look into the queues sends: webhooks, a few at a time, and emails.
 #[derive(Clone)]
 struct Deliveries {
     processor: outbox::OutboxProcessor,
@@ -178,14 +186,22 @@ struct Deliveries {
     per_poll: usize,
     pool: PgPool,
     email: EmailSettings,
+    shortest_rest: Duration,
     stopping: Stopping,
 }
 
+/// What a look into the queues did, and how long the worker may rest now.
+#[derive(Default)]
+struct Round {
+    sent: usize,
+    rest: Duration,
+}
+
 impl Deliveries {
-    /// Works until nothing is due, the poll's share is done or the process stops. What was
+    /// Works until nothing is due, the share of one look is done or the process stops. What was
     /// begun is finished and recorded: an email is sent once unless the process is killed
     /// between Postmark's answer and the commit.
-    async fn run(self) -> anyhow::Result<usize> {
+    async fn run(self) -> anyhow::Result<Round> {
         let mut total = 0;
         while !self.stopping.is_set() && total < self.per_poll {
             let webhooks = self.processor.process_once().await?;
@@ -199,17 +215,26 @@ impl Deliveries {
                 break;
             }
         }
-        Ok(total)
+        Ok(Round {
+            sent: total,
+            rest: wake::rest(&self.pool, self.shortest_rest).await?,
+        })
     }
 }
 
-fn log_outbox_result(result: Result<anyhow::Result<usize>, JoinError>) {
+/// Returns how long the worker may rest, if that is known.
+fn log_outbox_result(result: Result<anyhow::Result<Round>, JoinError>) -> Option<Duration> {
     match result {
-        Ok(Ok(count)) if count > 0 => info!(event_count = count, "processed outbox batch"),
-        Ok(Ok(_)) => {}
+        Ok(Ok(round)) => {
+            if round.sent > 0 {
+                info!(event_count = round.sent, "processed outbox batch");
+            }
+            return Some(round.rest);
+        }
         Ok(Err(error)) => error!(error = ?error, "outbox poll failed"),
         Err(error) => error!(error = ?error, "outbox poll task failed"),
     }
+    None
 }
 
 fn log_retention_result(
@@ -226,7 +251,7 @@ fn log_retention_result(
 }
 
 async fn drain_in_flight(
-    outbox_jobs: &mut JoinSet<anyhow::Result<usize>>,
+    outbox_jobs: &mut JoinSet<anyhow::Result<Round>>,
     retention_jobs: &mut JoinSet<anyhow::Result<retention::RetentionCycleReport>>,
     deadline: Instant,
 ) -> bool {
@@ -256,7 +281,7 @@ mod tests {
 
     use tokio::{sync::oneshot, task::JoinSet, time::Instant};
 
-    use super::{deliveries_at_once, drain_in_flight, retention};
+    use super::{Round, deliveries_at_once, drain_in_flight, retention};
 
     #[test]
     fn deliveries_leave_connections_for_the_rest_of_the_worker() {
@@ -267,10 +292,10 @@ mod tests {
             )
             .get()
         };
-        assert_eq!(used(3, 5), 3);
-        assert_eq!(used(16, 5), 3);
+        assert_eq!(used(2, 5), 2);
+        assert_eq!(used(16, 5), 2);
         assert_eq!(used(16, 40), 16);
-        assert_eq!(used(16, 2), 1);
+        assert_eq!(used(16, 3), 1);
         assert_eq!(used(1, 5), 1);
     }
 
@@ -296,7 +321,7 @@ mod tests {
             let _drop_notice = DropNotice(Some(dropped_sender));
             let _ = started_sender.send(());
             pending::<()>().await;
-            Ok(0)
+            Ok(Round::default())
         });
         started_receiver
             .await
@@ -316,7 +341,7 @@ mod tests {
         let mut outbox_jobs = JoinSet::new();
         let mut retention_jobs: JoinSet<anyhow::Result<retention::RetentionCycleReport>> =
             JoinSet::new();
-        outbox_jobs.spawn(async { Ok(1) });
+        outbox_jobs.spawn(async { Ok(Round::default()) });
 
         assert!(
             drain_in_flight(
