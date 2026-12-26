@@ -58,8 +58,8 @@ def expect(reply, status, code=None):
     return reply.body
 
 
-def accounts_event(kind, who, **data):
-    return {"event_id": "evt_" + uuid.uuid4().hex, "type": kind, "app_id": "commit", "data": {"uuid": who["uuid"], **data},
+def accounts_event(event_type, who, **data):
+    return {"event_id": "evt_" + uuid.uuid4().hex, "type": event_type, "app_id": "commit", "data": {"uuid": who["uuid"], **data},
             "occurred_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())}
 
 

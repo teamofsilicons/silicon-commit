@@ -45,10 +45,12 @@ def certificate(name, hosts):
     """A throwaway authority SHARED/<name>-ca.pem and a certificate it signed for `hosts`."""
     curve = ["-newkey", "ec", "-pkeyopt", "ec_paramgen_curve:P-256", "-nodes"]
     ca, key, request = SHARED / f"{name}-ca.pem", PRIVATE / f"{name}-ca.key", PRIVATE / f"{name}.csr"
-    openssl("req", "-x509", *curve, "-days", "2", "-subj", f"/CN=commit-pods {name}", "-keyout", key, "-out", ca)
+    openssl("req", "-x509", *curve, "-days", "2", "-subj", f"/CN=commit-pods {name}",
+            "-addext", "keyUsage=critical,keyCertSign,cRLSign", "-keyout", key, "-out", ca)
     openssl("req", "-new", *curve, "-subj", f"/CN={hosts[0]}", "-keyout", SHARED / f"{name}.key", "-out", request)
     names = ",".join("DNS:" + host for host in hosts)
-    (PRIVATE / "ext").write_text(f"basicConstraints=critical,CA:FALSE\nextendedKeyUsage=serverAuth\nsubjectAltName={names}\n")
+    (PRIVATE / "ext").write_text("basicConstraints=critical,CA:FALSE\nkeyUsage=critical,digitalSignature\nextendedKeyUsage=serverAuth\n"
+                                "subjectKeyIdentifier=hash\nauthorityKeyIdentifier=keyid\n" + f"subjectAltName={names}\n")
     openssl("x509", "-req", "-in", request, "-CA", ca, "-CAkey", key, "-CAcreateserial", "-days", "2",
             "-extfile", PRIVATE / "ext", "-out", SHARED / f"{name}.crt")
     (SHARED / f"{name}.key").chmod(0o600)
