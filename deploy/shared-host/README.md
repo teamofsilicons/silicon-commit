@@ -35,8 +35,7 @@ Only after `backend.accounts`, `backend.contacts` and `backend.organizations` an
 2. Install the new `commit-api` and `commit-worker`, and replace Commit's three sites in `/etc/caddy/Caddyfile` with the
    one here. The documentation must be on Vercel by then (`docs-site/vercel.json`).
 3. Set Commit's webhook at Silicon Accounts to `https://backend.commit.teamofsilicons.com/webhook/`.
-4. Run `move-saved-links.sql` once as the schema owner: Commit's saved profile photo links follow Silicon Accounts.
-5. Deploy the website, and release the CLI and the Rust client.
+4. Deploy the website, and release the CLI and the Rust client.
 
 Release steps for this machine: [`RELEASE.md`](RELEASE.md). `deploy/aws/bootstrap.py`, `deploy/aws/host.py` and
 `deploy/aws/deploy_docs.py` target the previous one.
