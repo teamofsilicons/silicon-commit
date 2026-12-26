@@ -6,9 +6,9 @@ import {
   AccountChip,
   type ChipAccount,
 } from "@/components/foundation/account/account-chip";
-import { Input } from "@/components/silicon-ui/input/input";
-import { Button } from "@/components/silicon-ui/button/button";
-import { Select } from "@/components/silicon-ui/select/select";
+import { Input } from "@teamofsilicons/silicon-ui/input";
+import { Button } from "@teamofsilicons/silicon-ui/button";
+import { Select } from "@teamofsilicons/silicon-ui/select";
 import {
   Page,
   PageHeader,

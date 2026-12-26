@@ -18,8 +18,8 @@ service ([`src/`](../src/README.md)).
    server and saves the session. `app/auth/refresh`, `session` and `sign-out` do the rest.
 3. **Data:** pages call `/api/...` on this site. `app/api/[...path]/route.ts` checks that the request comes from our own
    pages, adds the access token, and passes it to the same path under `APP_API_URL`.
-4. **Screens** are in `components/product/`; each route in `app/(workspace)/` shows one of them. `components/silicon-ui/` and
-   `components/foundation/` are the shared design parts.
+4. **Screens** are in `components/product/`; each route in `app/(workspace)/` shows one of them. The shared design parts are
+   the npm package `@teamofsilicons/silicon-ui` and, on top of it, `components/foundation/`.
 
 `lib/app.config.ts` holds the name, menu and links. It is sent to the browser, so never put a secret in it.
 

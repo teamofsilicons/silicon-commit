@@ -16,9 +16,9 @@ import {
   Section,
   Surface,
 } from "@/components/foundation/layout/layout";
-import { Button } from "@/components/silicon-ui/button/button";
-import { Input } from "@/components/silicon-ui/input/input";
-import { Select } from "@/components/silicon-ui/select/select";
+import { Button } from "@teamofsilicons/silicon-ui/button";
+import { Input } from "@teamofsilicons/silicon-ui/input";
+import { Select } from "@teamofsilicons/silicon-ui/select";
 import { queryString } from "@/lib/client/api";
 import {
   Feedback,
