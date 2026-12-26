@@ -50,7 +50,7 @@ deploys to its Vercel project.
 | `macos-x86_64` | `x86_64-apple-darwin` | `macos-15-intel` |
 | `macos-aarch64` | `aarch64-apple-darwin` | `macos-15` |
 
-Linux builds link against glibc 2.28 with cargo-zigbuild 0.23.4 and Zig 0.15.2, so they run on every Linux the
+Linux builds link against glibc 2.28 with cargo-zigbuild 0.25.1 and Zig 0.15.2, so they run on every Linux the
 Silicons use; `scripts/check_linux_abi.py` reads each binary's version requirements and refuses anything newer.
 Windows builds link the C runtime statically (`.cargo/config.toml`), so no separate installer is needed. The
 packager also knows `linux-i686`, `linux-armv7hf` and `windows-i686`; adding one is a row in the workflow's matrix.

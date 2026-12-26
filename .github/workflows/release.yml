@@ -101,7 +101,7 @@ jobs:
       - name: Install pinned Linux baseline toolchain
         if: runner.os == 'Linux'
         run: |
-          python -m pip install 'cargo-zigbuild==0.23.4' 'ziglang==0.15.2'
+          python -m pip install 'cargo-zigbuild==0.25.1' 'ziglang==0.15.2'
           python -c 'from pathlib import Path; import ziglang; print("CARGO_ZIGBUILD_ZIG_PATH=" + str(Path(ziglang.__file__).with_name("zig")))' >> "$GITHUB_ENV"
           cargo-zigbuild --version
           python -m ziglang version
