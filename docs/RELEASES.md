@@ -35,7 +35,8 @@ current; the CLI never replaces itself. The Rust client is a normal Cargo depend
 5. Publish the crates: `cargo publish -p silicon-commit-client`, then `cargo publish -p silicon-commit-cli`.
 
 The service and the web ship separately: the backend image comes from the **Build pinned ARM64 backend image**
-workflow on a `release/**` branch and is rolled out as in [`deploy/aws/README.md`](../deploy/aws/README.md); the web
+workflow on a `release/**` branch and is rolled out as in
+[`deploy/shared-host/RELEASE.md`](../deploy/shared-host/RELEASE.md); the web
 deploys to its Vercel project.
 
 ## Targets

@@ -23,7 +23,7 @@ The website is not deployed from here: it is a Vercel project with the root fold
 3. Run `commit-migrate` as the schema owner, then `postgres_runtime_grants.sql` as an administrator.
 4. Replace the programs, restart both services, and check `/readyz` and `/api/v1/version`.
 
-The exact commands for today's machine are not written down yet.
+The steps for today's machine are in [`shared-host/RELEASE.md`](shared-host/RELEASE.md).
 
 ## Test
 
