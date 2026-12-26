@@ -44,6 +44,7 @@ workers:                            # sends webhooks and emails, and deletes wha
 # Without COMMIT_PROOF_ISSUERS no other app can act for a person. Without COMMIT_POSTMARK_SERVER_TOKEN no email leaves, and
 # after an hour the waiting ones are given up: only leave it out where no email may leave, such as in a practice copy.
 optional: [COMMIT_PROOF_ISSUERS, COMMIT_DATABASE_MAX_CONNECTIONS, COMMIT_LOG, COMMIT_POSTMARK_SERVER_TOKEN]
+practice_stand_ins: [COMMIT_POSTMARK_SERVER_TOKEN]     # a made-up token, so that no practice copy sends a real email
 
 calls: [accounts, contacts, organizations]     # and api.postmarkapp.com, and the webhooks of Silicons anywhere on the internet
 size: { cpu: 100m, memory: 128Mi, memory_limit: 256Mi }
