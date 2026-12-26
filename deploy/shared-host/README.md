@@ -1,10 +1,12 @@
 # Commit on the shared host
 
-Last updated: 2026-12-26
+Last updated: 2026-12-27
+
+> **This describes the previous machine.** Production has run as pods since 2026-12-26: see [`deploy/`](../README.md).
 
 Since 2026-12-25 production Commit runs on `silicon-small-apps`, an EC2 machine in `us-east-1` that it shares with
-other Silicon products. It runs as two systemd services instead of the Docker containers in
-[`deploy/aws`](../aws/README.md). Look up `backend.commit.teamofsilicons.com` for the current address.
+other Silicon products. It runs as two systemd services. Look up `backend.commit.teamofsilicons.com` for the current
+address.
 
 These files are Commit's part of that machine, copied from the commands that set it up on 2026-12-25, as recorded by
 AWS Systems Manager. They were not read back from the machine, and nothing here installs them.
@@ -37,5 +39,4 @@ Only after `backend.accounts`, `backend.contacts` and `backend.organizations` an
 3. Set Commit's webhook at Silicon Accounts to `https://backend.commit.teamofsilicons.com/webhook/`.
 4. Deploy the website, and release the CLI and the Rust client.
 
-Release steps for this machine: [`RELEASE.md`](RELEASE.md). `deploy/aws/bootstrap.py`, `deploy/aws/host.py` and
-`deploy/aws/deploy_docs.py` target the previous one.
+Release steps for this machine: [`RELEASE.md`](RELEASE.md).

@@ -17,7 +17,7 @@ backups, and linked task/todo subtree deletion.
 - Published Rust crates: `silicon-commit-client` and `silicon-commit-cli` 0.2.1.
   Registry API and sparse-index checksums match both uploaded crate archives.
 - Production API and worker use the same ARM64 image:
-  `234951665042.dkr.ecr.us-east-1.amazonaws.com/silicon-commit@sha256:1b14af8bceac6e6b6ce8f394ae3f8a366bd1dd92596783b079379fb9e3bf0cd9`.
+  `AWS_ACCOUNT.dkr.ecr.us-east-1.amazonaws.com/silicon-commit@sha256:1b14af8bceac6e6b6ce8f394ae3f8a366bd1dd92596783b079379fb9e3bf0cd9`.
 - Production version endpoint reports 0.2.1 and the backend source revision above.
   Health/readiness passed; both processes had zero restarts and no warnings or
   errors in the post-rollout inspection.
@@ -102,7 +102,7 @@ Its [full CI passed](https://github.com/teamofsilicons/silicon-iam/actions/runs/
 and both public IAM APIs now report that revision. API, scoped API and worker
 stability checks passed. All four runtime environment hashes and both database
 schema fingerprints were unchanged; no migrations ran. The deployed image is:
-`234951665042.dkr.ecr.us-east-1.amazonaws.com/silicon-iam-production@sha256:f4b035ed59f96eb5465c11e870c72ada61ec5fb2cd74202d848812e8bcb8ad0b`.
+`AWS_ACCOUNT.dkr.ecr.us-east-1.amazonaws.com/silicon-iam-production@sha256:f4b035ed59f96eb5465c11e870c72ada61ec5fb2cd74202d848812e8bcb8ad0b`.
 The exact SDK 2 application-selector/OAT directory request now returns canonical
 Carbon and Silicon memberships. The published CLI passed Carbon-to-Silicon and
 Silicon-to-Carbon assignment, standalone and self-assigned todo creation,

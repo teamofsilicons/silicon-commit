@@ -237,8 +237,8 @@ revision embedded in the public version response:
 
 - `Dockerfile` is for pods: one program, `/server`, with the commands `serve`,
   `worker` and `migrate`. See [`deploy/pods/`](deploy/pods/README.md).
-- `deploy/shared-host/Dockerfile` contains the three separate programs that run
-  on today's server. For example:
+- `deploy/shared-host/Dockerfile` contains the three separate programs that ran
+  on the earlier server. For example:
 
 ```sh
 docker build --file deploy/shared-host/Dockerfile \
@@ -252,5 +252,5 @@ replicas, then apply `deploy/postgres_runtime_grants.sql` before starting the
 new runtime version (`/server migrate` does both). API startup never mutates the
 schema.
 
-Production runs the programs directly, not the image: see [`deploy/`](deploy/README.md). The move to Silicon Accounts is
+Production runs the first one as pods: see [`deploy/`](deploy/README.md). The move to Silicon Accounts is
 recorded in the [cutover runbook](docs/migration/cutover.md).
