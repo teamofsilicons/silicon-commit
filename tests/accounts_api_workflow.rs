@@ -287,6 +287,17 @@ fn test_router(
     webhook: bool,
     collaboration: bool,
 ) -> anyhow::Result<Router> {
+    router_with_recipients(pool, accounts, issuers, webhook, collaboration, &[])
+}
+
+fn router_with_recipients(
+    pool: &PgPool,
+    accounts: &Accounts,
+    issuers: &str,
+    webhook: bool,
+    collaboration: bool,
+    report_recipients: &[String],
+) -> anyhow::Result<Router> {
     let settings = AccountsSettings {
         issuer: Some(ISSUER.to_owned()),
         pages_url: None,
@@ -336,6 +347,7 @@ fn test_router(
         "http://127.0.0.1:4141/api/v1".parse()?,
     )
     .with_webhook_secret(settings.webhook_secret.clone())
+    .with_report_recipients(report_recipients)
     .with_accounts("commit", ISSUER, accounts.server.uri());
     let state = if collaboration {
         state.with_collaboration_origins(&accounts.server.uri(), &accounts.server.uri())?
@@ -1703,12 +1715,14 @@ async fn reads_at_the_same_moment_share_one_check_and_changes_never_do() -> anyh
     let accounts = Accounts::start(&[&ada]).await;
     let token = accounts.token(&ada);
     let credential = bearer(&token);
-    // Slow enough that requests made together are all waiting for the same answer.
+    // Slow enough that requests made together are all waiting for the same answer. The account's
+    // details take longest: each read asks the database first, and on a busy computer one of them
+    // may get its answer much later than the others.
     Mock::given(method("GET"))
         .and(path("/v1/userinfo"))
         .respond_with(
             ResponseTemplate::new(200)
-                .set_delay(Duration::from_millis(500))
+                .set_delay(Duration::from_secs(3))
                 .set_body_json(ada.app_view()),
         )
         .with_priority(1)
@@ -1834,6 +1848,56 @@ async fn reads_at_the_same_moment_share_one_check_and_changes_never_do() -> anyh
             "{}",
             reply.body
         );
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn bug_reports_go_to_the_people_in_the_settings_or_are_only_saved() -> anyhow::Result<()> {
+    let Some(pool) = test_pool().await? else {
+        return Ok(());
+    };
+    let ada = Account::carbon("report-ada");
+    let accounts = Accounts::start(&[&ada]).await;
+    let credential = bearer(&accounts.token(&ada));
+    let people = ["one@example.test".to_owned(), "two@example.test".to_owned()];
+    for (recipients, saved_for, queued, status) in [
+        (
+            &people[..],
+            "one@example.test,two@example.test",
+            true,
+            "pending",
+        ),
+        (&[], "", false, "failed"),
+    ] {
+        let app = router_with_recipients(&pool, &accounts, "", false, false, recipients)?;
+        let reply = call(
+            &app,
+            Method::POST,
+            "/api/v1/reports",
+            Some(&credential),
+            Some(json!({"message": "Steps to reproduce"})),
+            &[],
+        )
+        .await?;
+        ensure!(
+            reply.status == StatusCode::OK && reply.body["queued"] == queued,
+            "{} {}",
+            reply.status,
+            reply.body
+        );
+        let id: uuid::Uuid = reply.body["id"].as_str().context("an id")?.parse()?;
+        let row: (String, String) =
+            sqlx::query_as("SELECT recipient, status FROM commit.email_jobs WHERE id = $1")
+                .bind(id)
+                .fetch_one(&pool)
+                .await?;
+        ensure!(row == (saved_for.to_owned(), status.to_owned()), "{row:?}");
+        // Nothing stays waiting for other tests.
+        sqlx::query("UPDATE commit.email_jobs SET status = 'delivered' WHERE id = $1")
+            .bind(id)
+            .execute(&pool)
+            .await?;
     }
     Ok(())
 }

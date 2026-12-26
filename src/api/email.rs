@@ -121,6 +121,9 @@ pub(crate) struct Report {
 }
 
 /// `POST /api/v1/reports`: emails a bug report to the Commit maintainers (10 an hour per account).
+///
+/// Who they are is `COMMIT_REPORT_RECIPIENTS`. When it names nobody, the report is saved as a
+/// failed email, the log says so, and the answer has `queued: false`.
 pub(crate) async fn report(
     State(state): State<AppState>,
     headers: HeaderMap,
@@ -158,20 +161,20 @@ pub(crate) async fn report(
         .bind(format!("report:{}", actor.uuid()))
         .execute(&mut *tx)
         .await?;
-    let prior: Option<(uuid::Uuid, String)> = sqlx::query_as(
-        "SELECT id, request_hash FROM commit.email_jobs WHERE account = $1 AND report_key = $2",
+    let prior: Option<(uuid::Uuid, String, bool)> = sqlx::query_as(
+        "SELECT id, request_hash, recipient <> '' FROM commit.email_jobs WHERE account = $1 AND report_key = $2",
     )
     .bind(actor.uuid().as_str())
     .bind(&key)
     .fetch_optional(&mut *tx)
     .await?;
-    let id = if let Some((id, stored)) = prior {
+    let (id, queued) = if let Some((id, stored, queued)) = prior {
         if stored != hash {
             return Err(AppError::Conflict {
                 code: "idempotency_key_reused".into(),
             });
         }
-        id
+        (id, queued)
     } else {
         let count: i64 = sqlx::query_scalar("SELECT count(*) FROM commit.email_jobs WHERE account = $1 AND kind = 'bug_report' AND created_at > clock_timestamp() - interval '1 hour'")
             .bind(actor.uuid().as_str())
@@ -193,16 +196,26 @@ pub(crate) async fn report(
             input.message,
             input.pr.as_deref().unwrap_or("not supplied")
         );
-        sqlx::query_scalar("INSERT INTO commit.email_jobs(account,kind,recipient,subject,body,report_key,request_hash) VALUES($1,'bug_report','saketdev12@gmail.com,shubhastro2@gmail.com,bugs@teamofsilicons.com','Commit bug report',$2,$3,$4) RETURNING id")
+        let queued = !state.report_recipients.is_empty();
+        let id = sqlx::query_scalar("INSERT INTO commit.email_jobs(account,kind,recipient,subject,body,report_key,request_hash,status) VALUES($1,'bug_report',$2,'Commit bug report',$3,$4,$5,$6) RETURNING id")
             .bind(actor.uuid().as_str())
+            .bind(&state.report_recipients)
             .bind(body)
             .bind(key)
             .bind(hash)
+            .bind(if queued { "pending" } else { "failed" })
             .fetch_one(&mut *tx)
-            .await?
+            .await?;
+        (id, queued)
     };
     tx.commit().await?;
+    if !queued {
+        tracing::warn!(
+            report = %id,
+            "COMMIT_REPORT_RECIPIENTS names nobody: this bug report is saved, but not emailed"
+        );
+    }
     Ok(Json(
-        json!({"id":id,"queued":true,"repository":"https://github.com/teamofsilicons/silicon-commit"}),
+        json!({"id":id,"queued":queued,"repository":"https://github.com/teamofsilicons/silicon-commit"}),
     ))
 }

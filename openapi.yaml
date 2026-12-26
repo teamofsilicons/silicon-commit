@@ -1933,6 +1933,20 @@ paths:
             application/json:
               schema:
                 type: object
+                required:
+                - id
+                - queued
+                - repository
+                properties:
+                  id:
+                    type: string
+                    format: uuid
+                  queued:
+                    type: boolean
+                    description: False when this server has nobody to email reports to. The report is saved all the same.
+                  repository:
+                    type: string
+                    format: uri
         default:
           $ref: '#/components/responses/Error'
       requestBody:
