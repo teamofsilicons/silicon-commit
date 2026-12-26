@@ -11,7 +11,7 @@ concurrency:
 jobs:
   pod:
     runs-on: ubuntu-24.04-arm
-    timeout-minutes: 90
+    timeout-minutes: 60
     services:
       postgres:
         image: postgres:18-alpine
@@ -34,22 +34,17 @@ jobs:
           toolchain: 1.101.0
           components: rustfmt, clippy
       - uses: Swatinem/rust-cache@v2
-      - run: cargo fmt --all --check
-      - run: cargo clippy --workspace --all-targets --all-features --locked -- -D warnings
-      - run: cargo test --workspace --all-features --locked
+      # The later steps run also after a failure, so that one run shows everything.
       - name: Build the image
         run: |
           docker build --build-arg GIT_COMMIT_SHA="$GITHUB_SHA" --tag commit-pods-image .
           docker image inspect --format 'The image has {{.Size}} bytes' commit-pods-image
-      - name: Two copies together, then every API call
+      - name: All backend tests with the image
+        if: ${{ !cancelled() }}
         run: deploy/pods/test.sh commit-pods-image
-      # Only once, then this step goes: the commit is the last one before people in one call, the resting worker and
-      # the shared access check.
-      - name: Numbers before and after
-        continue-on-error: true
-        run: |
-          git fetch --depth 1 origin 8a2143aac732b87a1b411ab7d8eeb4ec35735dc3
-          git worktree add ../before FETCH_HEAD
-          docker build --tag commit-pods-before ../before
-          deploy/pods/measure.sh commit-pods-before
-          deploy/pods/measure.sh commit-pods-image
+      - run: cargo test --workspace --all-features --locked --no-fail-fast
+        if: ${{ !cancelled() }}
+      - run: cargo clippy --workspace --all-targets --all-features --locked -- -D warnings
+        if: ${{ !cancelled() }}
+      - run: cargo fmt --all --check
+        if: ${{ !cancelled() }}
