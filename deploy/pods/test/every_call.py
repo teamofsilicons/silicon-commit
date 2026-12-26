@@ -401,7 +401,10 @@ def deliveries():
     check("a change that a Silicon hears about", ask("PATCH", f"/todos/{watched['id']}", FAY, {"status": "completed"}), 200, secret=False)
     until("the webhook of a change", lambda: len(calls("webhook")) > before)
     until("the emails", lambda: len(calls("email")) >= 3)
-    time.sleep(3)
+    seen = 0
+    while seen != (now := len(calls("webhook")) + len(calls("email"))):  # until nothing more arrives
+        seen = now
+        time.sleep(3)
     for kind in ("webhook", "email"):
         keys = [key for key, _ in calls(kind)]
         print(f"   {kind}: {len(keys)} sent, {len(keys) - len(set(keys))} twice")
