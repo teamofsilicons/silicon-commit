@@ -4,6 +4,7 @@
 use std::collections::BTreeSet;
 
 use serde_json::Value;
+use silicon_commit_client::endpoints;
 use sqlx::{FromRow, PgConnection, PgExecutor};
 use time::OffsetDateTime;
 
@@ -61,7 +62,7 @@ impl AccountRow {
                 ActorId::from_persisted(self.public_id),
             ),
             display_name: self.display_name,
-            pfp_url: self.pfp_url,
+            pfp_url: current_photo_url(self.pfp_url),
             email: self.email,
             status: self.status,
             custodian: self.custodian_uuid.map(account_uuid).transpose()?,
@@ -69,6 +70,18 @@ impl AccountRow {
             refreshed_at: self.refreshed_at,
             accounts_version: self.accounts_version,
         })
+    }
+}
+
+/// A saved photo link as it works today. Photos uploaded to our Silicon Accounts moved with its
+/// backend to another address, and saved links are translated when they are read, never rewritten:
+/// an older version may still run beside this one. Every other link stays as it is.
+pub(crate) fn current_photo_url(saved: String) -> String {
+    match saved.strip_prefix(endpoints::ACCOUNTS_URL) {
+        Some(path) if path.starts_with("/v1/photos/") => {
+            format!("{}{path}", endpoints::ACCOUNTS_BACKEND_URL)
+        }
+        _ => saved,
     }
 }
 
@@ -571,4 +584,30 @@ pub(crate) async fn stale_managed(
 ) -> Result<Vec<AccountUuid>, AppError> {
     sqlx::query_scalar::<_,String>("SELECT uuid FROM commit.accounts WHERE custodian_uuid=$1 AND kind='silicon' AND status='active' AND refreshed_at < transaction_timestamp()-interval '10 minutes' ORDER BY refreshed_at LIMIT 100")
         .bind(custodian.as_str()).fetch_all(pool).await?.into_iter().map(account_uuid).collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::current_photo_url;
+
+    #[test]
+    fn only_photos_of_our_accounts_follow_its_backend() {
+        assert_eq!(
+            current_photo_url("https://accounts.teamofsilicons.com/v1/photos/a/b.png?v=2".into()),
+            "https://backend.accounts.teamofsilicons.com/v1/photos/a/b.png?v=2"
+        );
+        for kept in [
+            "",
+            "https://backend.accounts.teamofsilicons.com/v1/photos/a.png",
+            "https://iris.teamofsilicons.com/carbon/a.svg",
+            "https://accounts.teamofsilicons.com/v1/photos",
+            "https://accounts.teamofsilicons.com/v2/photos/a.png",
+            "https://accounts.teamofsilicons.com.example.org/v1/photos/a.png",
+            "http://accounts.teamofsilicons.com/v1/photos/a.png",
+            "https://accounts.example.org/v1/photos/a.png",
+            "https://example.org/?u=https://accounts.teamofsilicons.com/v1/photos/a.png",
+        ] {
+            assert_eq!(current_photo_url(kept.into()), kept);
+        }
+    }
 }

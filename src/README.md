@@ -84,6 +84,8 @@ on disk. Attachments are only links: Commit stores no files. Email content waits
 - A row someone may not see answers 404, not 403.
 - People are stored by their permanent Accounts uuid. `c:` and `si:` ids are only for display and can change.
 - A Carbon can manage the work of its Silicons, always under its own name.
+- Profile photo links saved before Silicon Accounts moved to its backend address are translated when they are read. The
+  saved row stays as it is.
 - A webhook can arrive twice. The receiver should skip an `Idempotency-Key` it has already seen.
 - Changing a keeping time affects only new rows: each row stores its own end date.
 - A new table is closed to the API and the worker until `deploy/postgres_runtime_grants.sql` is extended and run again.

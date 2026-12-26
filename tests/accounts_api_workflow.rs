@@ -2751,3 +2751,60 @@ async fn invitations_rank_by_two_sent_plus_received_then_recency() -> anyhow::Re
     ensure!(highest["items"][0]["uuid"] == outgoing.uuid && highest["items"][0]["sent"] == 2);
     Ok(())
 }
+
+#[tokio::test]
+async fn saved_photo_links_are_translated_when_read_and_never_rewritten() -> anyhow::Result<()> {
+    const SAVED: &str = "https://accounts.teamofsilicons.com/v1/photos/";
+    const CURRENT: &str = "https://backend.accounts.teamofsilicons.com/v1/photos/";
+    let Some(pool) = test_pool().await? else {
+        return Ok(());
+    };
+    let ada = Account::carbon("photo-ada");
+    let scout = Account::silicon("photo-scout", &ada);
+    let accounts = Accounts::start(&[&ada, &scout]).await;
+    let app = router(&pool, &accounts, "", false)?;
+    let (ada_token, scout_token) = (accounts.token(&ada), accounts.token(&scout));
+    for (account, token) in [(&ada, &ada_token), (&scout, &scout_token)] {
+        accounts.userinfo(token, account).await;
+        workflow_request(&app, Method::GET, "me", token, None).await?;
+        sqlx::query("UPDATE commit.accounts SET pfp_url = $2 || uuid || '.png' WHERE uuid = $1")
+            .bind(&account.uuid)
+            .bind(SAVED)
+            .execute(&pool)
+            .await?;
+    }
+
+    let me = workflow_request(&app, Method::GET, "me", &ada_token, None).await?;
+    ensure!(
+        me["pfp_url"] == format!("{CURRENT}{}.png", ada.uuid),
+        "{me}"
+    );
+    let people = workflow_request(&app, Method::GET, "people", &ada_token, None).await?;
+    let suggested = people["items"]
+        .as_array()
+        .context("suggestions")?
+        .iter()
+        .find(|person| person["uuid"] == scout.uuid)
+        .context("the Silicon is suggested to its custodian")?;
+    ensure!(
+        suggested["pfp_url"] == format!("{CURRENT}{}.png", scout.uuid),
+        "{suggested}"
+    );
+
+    // Not even a refresh from Silicon Accounts that carries no photo saves the translated link.
+    sqlx::query("UPDATE commit.accounts SET refreshed_at = 'epoch' WHERE uuid = $1")
+        .bind(&ada.uuid)
+        .execute(&pool)
+        .await?;
+    let refreshed = workflow_request(&app, Method::GET, "me", &ada_token, None).await?;
+    ensure!(refreshed["pfp_url"] == me["pfp_url"], "{refreshed}");
+    for account in [&ada, &scout] {
+        let saved: String =
+            sqlx::query_scalar("SELECT pfp_url FROM commit.accounts WHERE uuid = $1")
+                .bind(&account.uuid)
+                .fetch_one(&pool)
+                .await?;
+        ensure!(saved == format!("{SAVED}{}.png", account.uuid), "{saved}");
+    }
+    Ok(())
+}

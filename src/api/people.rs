@@ -321,7 +321,11 @@ async fn ranked(
           AND (p.peer IS NOT NULL OR commit.in_circle($1,a.uuid))").bind(owner).fetch_all(&state.pool).await?;
     let mut people: BTreeMap<_, _> = rows
         .into_iter()
-        .map(|person| (person.uuid.clone(), person))
+        .map(|mut person| {
+            person.pfp_url =
+                crate::infrastructure::postgres::accounts::current_photo_url(person.pfp_url);
+            (person.uuid.clone(), person)
+        })
         .collect();
     if connected(state, actor).await? {
         let read_proof = proof(state, access, false).await?;
