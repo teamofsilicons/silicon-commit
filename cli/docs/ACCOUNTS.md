@@ -4,6 +4,10 @@ Commit signs people in with [Silicon Accounts](https://developers.teamofsilicons
 `silicon-accounts-client` crate. Commit's app id is `commit`; its app secret comes from Silicon Apps and lives only in
 the deployment secret store or an ignored local `.env`.
 
+Versions 0.5.0 to 0.6.1 use `https://api.commit.teamofsilicons.com` for Commit and
+`https://accounts.teamofsilicons.com` for Silicon Accounts; the addresses and setting names here belong to later
+versions.
+
 ## Configuration (API)
 
 | Variable | Meaning |

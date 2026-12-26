@@ -4,6 +4,9 @@ Use the stateless `silicon-commit-client` Rust crate. Keep the backend address a
 token explicit. The same APIs back the CLI and browser. Store accounts by their permanent uuid; `c:`/`si:` ids are
 display data and can change.
 
+Versions 0.5.0 to 0.6.1 use `https://api.commit.teamofsilicons.com` for Commit and
+`https://accounts.teamofsilicons.com` for Silicon Accounts; the addresses here belong to later versions.
+
 ```rust,ignore
 let client = silicon_commit_client::Client::new("https://backend.commit.teamofsilicons.com")?
     .with_bearer(access_token);
