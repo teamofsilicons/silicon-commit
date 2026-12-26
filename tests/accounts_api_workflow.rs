@@ -1859,7 +1859,9 @@ async fn bug_reports_go_to_the_people_in_the_settings_or_are_only_saved() -> any
     };
     let ada = Account::carbon("report-ada");
     let accounts = Accounts::start(&[&ada]).await;
-    let credential = bearer(&accounts.token(&ada));
+    let token = accounts.token(&ada);
+    accounts.userinfo(&token, &ada).await;
+    let credential = bearer(&token);
     let people = ["one@example.test".to_owned(), "two@example.test".to_owned()];
     for (recipients, saved_for, queued, status) in [
         (
