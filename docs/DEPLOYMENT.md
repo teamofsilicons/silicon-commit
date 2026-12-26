@@ -25,5 +25,5 @@ The API needs `COMMIT_APP_SECRET`, `COMMIT_ACCOUNTS_WEBHOOK_SECRET` and, for app
 The first deployment of the Silicon Accounts build follows the [cutover runbook](migration/cutover.md): after the
 migration, link the existing data with `commit-migrate link-identities`.
 
-The current standalone AWS deployment and release procedure are documented in
-[`deploy/aws/README.md`](../deploy/aws/README.md).
+The release steps for today's production machine are in
+[`deploy/shared-host/RELEASE.md`](../deploy/shared-host/RELEASE.md).

@@ -5,7 +5,7 @@ Last updated: 2026-12-26
 **These steps have not been run yet.** They were put together from the files in this repo. First answer the questions at
 [the end](#to-confirm-on-the-machine-before-the-first-release), and correct this page after each release.
 
-**A release needs the CTO's yes, given through the co-CTO.** Merging to `main` puts nothing live.
+**A release needs the CTO's yes.** Merging to `main` puts nothing live.
 
 This covers the API, the worker, the database and the documentation site, not the [CLI](../../docs/RELEASES.md) or the
 [website](../../web/README.md). Other products run on the same machine: touch only Commit's files and its two services.
