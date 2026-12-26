@@ -1,12 +1,12 @@
 "use client";
 import {PersonField} from "./people";
 import {useState} from "react";
-import {Button} from "@/components/silicon-ui/button/button";
-import {Input} from "@/components/silicon-ui/input/input";
-import {Textarea} from "@/components/silicon-ui/textarea/textarea";
-import {Select} from "@/components/silicon-ui/select/select";
-import {Switch} from "@/components/silicon-ui/switch/switch";
-import {ConfirmMorph} from "@/components/silicon-ui/confirm-morph/confirm-morph";
+import {Button} from "@teamofsilicons/silicon-ui/button";
+import {Input} from "@teamofsilicons/silicon-ui/input";
+import {Textarea} from "@teamofsilicons/silicon-ui/textarea";
+import {Select} from "@teamofsilicons/silicon-ui/select";
+import {Switch} from "@teamofsilicons/silicon-ui/switch";
+import {ConfirmMorph} from "@teamofsilicons/silicon-ui/confirm-morph";
 import {Page,PageHeader,Section,Surface} from "@/components/foundation/layout/layout";
 import {Empty,Feedback,ResourceError,Who,enc,label,mutate,todoStatuses,useAction,useResource} from "./common";
 import type {Actor,Todo,Me,Rule,EmailSettings,NotificationSettings,Subscription} from "./types";

@@ -1,4 +1,4 @@
-/* Code blocks on the public pages: Arc's code-block anatomy and colour roles (components/silicon-ui/code-block), as on the
+/* Code blocks on the public pages: Arc's code-block anatomy and colour roles (Silicon UI's CodeBlock), as on the
    developer site (developer/components/docs/code-block.module.css). */
 .block {
   --sq-r: var(--radius-control);
@@ -32,7 +32,25 @@
 .title { overflow: hidden; color: var(--text-secondary); font-family: var(--font-pixel); font-size: .6875rem; letter-spacing: .02em; text-overflow: ellipsis; white-space: nowrap; }
 .language::before { content: "·"; margin-right: var(--space-2); color: var(--border-strong); }
 .languageOnly, .language { flex: none; color: var(--text-muted); font-family: var(--font-pixel); font-size: .6875rem; letter-spacing: .02em; }
-.copy { flex: none; }
+/* The look of Silicon UI's plain icon-only CopyButton, at the small control's size. */
+.copy {
+  --sq-fill: transparent;
+  display: inline-flex;
+  width: var(--control-height-sm);
+  height: var(--control-height-sm);
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  border: 0;
+  padding: 0;
+  background: var(--sq-fill);
+  color: var(--text-secondary);
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  transition: background-color var(--duration-fast) var(--ease-standard), color var(--duration-fast) var(--ease-standard), transform var(--duration-spring) var(--ease-spring);
+}
+@media (hover: hover) and (pointer: fine) { .copy:hover { --sq-fill: var(--surface-muted); color: var(--foreground); } }
+.copy:active { transform: scale(.96); transition-duration: var(--duration-fast), var(--duration-fast), var(--duration-instant); transition-timing-function: var(--ease-standard); }
 /* The copy button's two icons share one cell; the island sets data-state="copied" for a moment after a copy. */
 .copyIcon { display: grid; width: 16px; height: 16px; place-items: center; }
 .copyIcon > svg { grid-area: 1 / 1; transition: opacity var(--duration-fast) var(--ease-standard), transform var(--duration-spring) var(--ease-spring); }
@@ -102,4 +120,4 @@
   .pre { padding: var(--space-3) var(--space-4); }
   .header { padding-left: var(--space-3); }
 }
-@media (prefers-reduced-motion: reduce) { .expand, .chevron, .copyIcon > svg { transition: none; } }
+@media (prefers-reduced-motion: reduce) { .copy, .expand, .chevron, .copyIcon > svg { transition: none; } .copy:active { transform: none; } }

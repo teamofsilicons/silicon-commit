@@ -1,14 +1,19 @@
 "use client";
 
 /**
- * A page crashed while rendering: say so plainly, keep the digest for a report, and offer to try again. Plain elements
- * in Arc's button styles (no motion library): this boundary is part of every page's script, the public pages included.
+ * A page crashed while rendering: say so plainly, keep the digest for a report, and offer to try again. No motion
+ * library: this boundary is part of every page's script, the public pages included. So "Try again" is not Silicon UI's
+ * Button, which loads Motion, but its ButtonLink (the same look, plain CSS) drawing a <button>.
  */
-import { useEffect } from "react";
+import { useEffect, type MouseEventHandler, type ReactNode } from "react";
 import { RotateCcw } from "lucide-react";
-import buttonStyles from "@/components/silicon-ui/button/button.module.css";
+import { ButtonLink } from "@teamofsilicons/silicon-ui/button-link";
 import { Problem } from "@/components/foundation/feedback/problem";
-import linkStyles from "@/components/foundation/button-link.module.css";
+
+/** What ButtonLink draws in place of its <a>: a real button, because it goes nowhere (its href is left out). */
+function PlainButton({ className, onClick, children }: { className?: string; onClick?: MouseEventHandler<HTMLElement>; children?: ReactNode }) {
+  return <button type="button" data-sq="surface" className={className} onClick={onClick}>{children}</button>;
+}
 
 export default function ErrorPage({ error, reset }: { error: Error & { digest?: string }; reset: () => void }) {
   useEffect(() => {
@@ -22,8 +27,8 @@ export default function ErrorPage({ error, reset }: { error: Error & { digest?: 
         reference={error.digest}
         actions={
           <>
-            <button type="button" data-sq="surface" className={`${buttonStyles.button} ${buttonStyles.secondary} ${buttonStyles.md}`} onClick={reset}>Try again</button>
-            <a href="/" data-sq="surface" className={`${buttonStyles.button} ${buttonStyles.ghost} ${buttonStyles.md} ${linkStyles.link}`}>Go to the home page</a>
+            <ButtonLink as={PlainButton} href="" variant="secondary" onClick={reset}>Try again</ButtonLink>
+            <ButtonLink href="/" variant="ghost" data-sq="surface">Go to the home page</ButtonLink>
           </>
         }
       >
