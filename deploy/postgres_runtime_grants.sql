@@ -174,6 +174,11 @@ GRANT SELECT, INSERT, UPDATE
              commit.silicon_notification_settings,
              commit.todo_notification_subscriptions
     TO :"api_role";
+-- A CHECK rule runs its function as the user who writes the row. Both notification tables, which only the API writes,
+-- have a rule with this function. No right to its schema is needed for that.
+GRANT EXECUTE
+    ON FUNCTION commit_private.todo_status_array_is_unique(commit.todo_status[])
+    TO :"api_role";
 GRANT SELECT, INSERT, DELETE
     ON TABLE commit.todo_attachments
     TO :"api_role";

@@ -229,6 +229,44 @@ SELECT NOT EXISTS (
   \quit 3
 \endif
 
+-- CHECK rules, column defaults, generated columns and indexes run their functions as the user who writes the row. So
+-- whoever may write a table must be allowed to run every function that the table uses.
+WITH uses AS (
+    SELECT conrelid AS table_id, 'pg_constraint'::regclass AS kind, oid AS id, 'INSERT, UPDATE' AS writes
+    FROM pg_catalog.pg_constraint
+    WHERE contype = 'c' AND conrelid <> 0
+    UNION ALL
+    -- A default counts for new rows only, a generated column for changed ones too.
+    SELECT adrelid, 'pg_attrdef'::regclass, pg_attrdef.oid,
+           CASE WHEN attgenerated = '' THEN 'INSERT' ELSE 'INSERT, UPDATE' END
+    FROM pg_catalog.pg_attrdef
+    JOIN pg_catalog.pg_attribute ON attrelid = adrelid AND attnum = adnum
+    UNION ALL
+    SELECT indrelid, 'pg_class'::regclass, indexrelid, 'INSERT, UPDATE'
+    FROM pg_catalog.pg_index
+), missing AS (
+    SELECT DISTINCT format('%s writes %s but may not run %s', role.name, uses.table_id::regclass,
+                           needed.refobjid::regprocedure) AS line
+    FROM uses
+    JOIN pg_catalog.pg_class AS written
+      ON written.oid = uses.table_id AND written.relnamespace = 'commit'::regnamespace
+    JOIN pg_catalog.pg_depend AS needed
+      ON needed.classid = uses.kind AND needed.objid = uses.id AND needed.refclassid = 'pg_proc'::regclass
+    CROSS JOIN (VALUES (:'api_role'), (:'worker_role')) AS role(name)
+    WHERE has_any_column_privilege(role.name, uses.table_id, uses.writes)
+      AND NOT has_function_privilege(role.name, needed.refobjid, 'EXECUTE')
+)
+SELECT count(*) = 0 AS written_tables_can_run_their_functions,
+       coalesce(string_agg(line, '; ' ORDER BY line), '') AS missing_function_rights
+FROM missing
+\gset
+
+\if :written_tables_can_run_their_functions
+\else
+  \echo :missing_function_rights
+  \quit 3
+\endif
+
 BEGIN;
 SET LOCAL ROLE :"api_role";
 SET LOCAL search_path TO commit, pg_catalog;
