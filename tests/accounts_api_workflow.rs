@@ -343,6 +343,7 @@ fn test_router(
         request_timeout: Duration::from_secs(10),
         max_body_bytes: 1_048_576,
         concurrency_limit: 8,
+        shutdown_delay: Duration::ZERO,
         shutdown_timeout: Duration::from_secs(1),
     };
     Ok(api::router(state, &server)?)
@@ -353,7 +354,6 @@ struct Reply {
     headers: HeaderMap,
     body: Value,
 }
-        shutdown_delay: Duration::ZERO,
 
 impl Reply {
     fn code(&self) -> &str {

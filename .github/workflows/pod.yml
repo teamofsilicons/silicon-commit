@@ -1,0 +1,43 @@
+name: pod
+# The branch that makes the backend ready for pods. One job on ARM, because the pods run on ARM.
+on:
+  push:
+    branches: [next/pods]
+permissions:
+  contents: read
+concurrency:
+  group: pod
+  cancel-in-progress: true
+jobs:
+  pod:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 60
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_DB: silicon_commit_test
+          POSTGRES_PASSWORD: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d silicon_commit_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      COMMIT_TEST_DATABASE_URL: postgres://postgres:postgres@localhost:5432/silicon_commit_test
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: 1.98.0
+          components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo fmt --all --check
+      - run: cargo clippy --workspace --all-targets --all-features --locked -- -D warnings
+      - run: cargo test --workspace --all-features --locked
+      - name: Build the image
+        run: docker build --build-arg GIT_COMMIT_SHA="$GITHUB_SHA" --tag commit-pods-image .
+      - name: Two copies test
+        run: IMAGE=commit-pods-image deploy/pods/two-copies.sh

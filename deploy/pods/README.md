@@ -1,0 +1,70 @@
+# Commit as pods
+
+Last updated: 2026-12-26
+
+## What this is
+
+Everything that Commit's backend needs to run as pods, where more than one copy runs at the same time. Nothing here is
+live yet; today's server is described in [`../shared-host/`](../shared-host/README.md).
+
+| Here | What it is |
+| --- | --- |
+| [`../pod.yaml`](../pod.yaml) | What the infrastructure has to give Commit: commands, settings, secrets, database users, size |
+| [`../../Dockerfile`](../../Dockerfile) | The image. It holds one program, `/server`, and nothing else |
+| `two-copies.sh` | Proves that two copies work together |
+| `test/` | Only for that test: a stand-in for our other services and Postmark, and the checks. Never part of the image |
+
+## How it works
+
+The same image runs three commands, each with its own database user:
+
+| Command | What it does | Database user |
+| --- | --- | --- |
+| `/server migrate` | Once before every update: changes the tables, then sets what the two users below may do | `commit`, the owner |
+| `/server serve` | Answers requests on port 8080 | `commit_api` |
+| `/server worker` | Sends webhooks and emails, deletes old data. Port 8080 only has `/healthz` and `/readyz` | `commit_worker` |
+
+The rules for both users are in [`../postgres_runtime_grants.sql`](../postgres_runtime_grants.sql), which is part of the
+program. `migrate` applies them every time, also when there is nothing to change, and fails if it can't.
+
+## Run two copies on your own computer
+
+You need Docker and nothing else:
+
+```sh
+deploy/pods/two-copies.sh
+```
+
+It builds the image, starts a database, `migrate`, two API copies and two workers with a read-only disk, and checks them:
+
+1. What copy 1 saves, copy 2 reads at once. The same for sign-in, and for a sign-out that Silicon Accounts reports.
+2. Live connections are left out: Commit has none.
+3. Two workers send every webhook and email once, also when one of them is stopped in the middle.
+4. Copy 1 is stopped in the middle of requests, and none of them fails.
+5. All copies start again with nothing kept, and everything is still there.
+
+It also checks the rights of the database users, on an empty database and on one copied without owners and rights. All
+its containers start with `commit-pods-`, it opens no port, and it removes everything at the end. To test an image you
+already have: `IMAGE=name deploy/pods/two-copies.sh`.
+
+## Settings
+
+[`../pod.yaml`](../pod.yaml) names what a pod gets, [`.env.example`](../../.env.example) explains every setting. The test
+starts each program with exactly the names in `pod.yaml`, so a missing one shows up there.
+
+## Things that surprise people
+
+- Every database address must end in `?sslmode=verify-full`. The certificate authority of RDS is not one of those a
+  computer knows by itself: put the certificates of its region (`<region>-bundle.pem` from AWS) into
+  `COMMIT_DATABASE_CA_PEM`. The bundle for all regions is too big for a setting.
+- `migrate` must sign in as the owner of the database, and everything in the schema `commit` must belong to that user.
+  So restore a copied database as `commit`.
+- A worker that is killed, not stopped, may send what it was sending a second time. Webhooks carry the same
+  `Idempotency-Key` then. An email may arrive twice.
+- A webhook that waits for a slow receiver holds one database connection. That is why the worker sends at most two fewer
+  at once than it has connections.
+- Old data is first looked for one hour after a worker started.
+- Without `COMMIT_POSTMARK_SERVER_TOKEN` the worker runs, but every waiting email is given up after 12 tries, one every 5
+  minutes. The log says so at the start.
+- As soon as a worker runs, it sends everything that waits in its database, to real Silicons and real people. A copy of
+  real data for practice must have no worker, or one without the token and without a way to the internet.
