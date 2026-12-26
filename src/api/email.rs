@@ -196,7 +196,7 @@ pub(crate) async fn report(
             input.message,
             input.pr.as_deref().unwrap_or("not supplied")
         );
-        sqlx::query_scalar("INSERT INTO commit.email_jobs(account,kind,recipient,subject,body,report_key,request_hash) VALUES($1,'bug_report','saketdev12@gmail.com,shubhastro2@gmails.com,bugs@teamofsilicons.com','Commit bug report',$2,$3,$4) RETURNING id")
+        sqlx::query_scalar("INSERT INTO commit.email_jobs(account,kind,recipient,subject,body,report_key,request_hash) VALUES($1,'bug_report','saketdev12@gmail.com,shubhastro2@gmail.com,bugs@teamofsilicons.com','Commit bug report',$2,$3,$4) RETURNING id")
             .bind(actor.uuid().as_str())
             .bind(body)
             .bind(key)
