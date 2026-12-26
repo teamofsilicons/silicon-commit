@@ -1,5 +1,5 @@
 name: pod
-# The branch that makes the backend ready for pods. One job on ARM, because the pods run on ARM.
+# The branch that makes the backend ready for pods. On ARM, because the pods run on ARM.
 on:
   push:
     branches: [next/pods]
@@ -9,9 +9,21 @@ concurrency:
   group: pod
   cancel-in-progress: true
 jobs:
-  pod:
+  image:
     runs-on: ubuntu-24.04-arm
-    timeout-minutes: 60
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+      - name: Build the image
+        run: |
+          docker build --build-arg GIT_COMMIT_SHA="$GITHUB_SHA" --tag commit-pods-image .
+          docker image inspect --format 'The image has {{.Size}} bytes' commit-pods-image
+      - name: All backend tests with the image
+        run: deploy/pods/test.sh commit-pods-image
+
+  rust:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 45
     services:
       postgres:
         image: postgres:18-alpine
@@ -35,15 +47,7 @@ jobs:
           components: rustfmt, clippy
       - uses: Swatinem/rust-cache@v2
       # The later steps run also after a failure, so that one run shows everything.
-      - name: Build the image
-        run: |
-          docker build --build-arg GIT_COMMIT_SHA="$GITHUB_SHA" --tag commit-pods-image .
-          docker image inspect --format 'The image has {{.Size}} bytes' commit-pods-image
-      - name: All backend tests with the image
-        if: ${{ !cancelled() }}
-        run: deploy/pods/test.sh commit-pods-image
       - run: cargo test --workspace --all-features --locked --no-fail-fast
-        if: ${{ !cancelled() }}
       - run: cargo clippy --workspace --all-targets --all-features --locked -- -D warnings
         if: ${{ !cancelled() }}
       - run: cargo fmt --all --check
