@@ -3,8 +3,8 @@
 `silicon-commit-client` is the stateless Rust client for Commit. The CLI is built on it alone, so anything the CLI
 does, your program can do. It never stores credentials: you decide where tokens live and when to refresh them.
 
-Versions 0.5.0 to 0.6.1 use `https://api.commit.teamofsilicons.com` for Commit and
-`https://accounts.teamofsilicons.com` for Silicon Accounts; the addresses here belong to later versions.
+Versions 0.5.0 to 0.6.1 no longer work: they use `https://api.commit.teamofsilicons.com`, and that address no longer
+answers. Update to 0.7.0 or later, which the addresses here belong to, and let people sign in once more.
 
 ```sh
 cargo add silicon-commit-client

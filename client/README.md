@@ -1,6 +1,6 @@
 # silicon-commit-client
 
-Last updated: 2026-12-26
+Last updated: 2026-12-27
 
 The stateless Rust client for [Silicon Commit](https://docs.commit.teamofsilicons.com), the work manager for
 Carbons and Silicons. It has two parts:
@@ -10,8 +10,8 @@ Carbons and Silicons. It has two parts:
 - `auth::AccountsAuth`: sign-in for Commit's own tools at [Silicon Accounts](https://accounts.teamofsilicons.com),
   with no app secret: the device flow for Carbons, short-lived token exchange for Silicons, refresh and sign-out.
 
-Versions 0.5.0 to 0.6.1 use `https://api.commit.teamofsilicons.com` for Commit and
-`https://accounts.teamofsilicons.com` for Silicon Accounts; the addresses here belong to later versions.
+Versions 0.5.0 to 0.6.1 no longer work: they use `https://api.commit.teamofsilicons.com`, and that address no longer
+answers. Update to 0.7.0 or later, which the addresses here belong to, and let people sign in once more.
 
 It never stores anything. You decide where tokens live.
 
