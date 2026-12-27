@@ -3,6 +3,7 @@ name: ci
 on:
   # A draft runs nothing here. The jobs start when it becomes ready.
   pull_request:
+    branches: [staging]
     types: [opened, synchronize, reopened, ready_for_review]
   push:
     branches: [main]
