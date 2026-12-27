@@ -32,6 +32,9 @@ pub struct Settings {
     pub worker: WorkerSettings,
     /// How email leaves; `None` outside the worker.
     pub email: Option<EmailSettings>,
+    /// `COMMIT_REPORT_RECIPIENTS`: who gets bug reports by email. Only the API reads it. Without
+    /// anybody, reports are saved but not emailed.
+    pub report_recipients: Vec<String>,
     /// Structured tracing filter.
     pub log_filter: String,
 }
@@ -374,6 +377,10 @@ impl Settings {
             RuntimeProfile::Api => None,
             RuntimeProfile::Worker => Some(load_email_settings(environment, optional)?),
         };
+        let report_recipients = match runtime_profile {
+            RuntimeProfile::Api => load_report_recipients(optional)?,
+            RuntimeProfile::Worker => Vec::new(),
+        };
 
         Ok(Self {
             runtime_profile,
@@ -384,6 +391,7 @@ impl Settings {
             limits,
             worker,
             email,
+            report_recipients,
             log_filter: value_or("COMMIT_LOG", "silicon_commit=info,tower_http=info"),
         })
     }
@@ -409,6 +417,41 @@ fn load_email_settings(
         token: get("COMMIT_POSTMARK_SERVER_TOKEN").map(SecretString::from),
         endpoint,
     })
+}
+
+/// Who gets bug reports, separated by commas. These are private addresses, so an error names only
+/// the place of a wrong one.
+fn load_report_recipients(
+    get: impl Fn(&'static str) -> Option<String>,
+) -> Result<Vec<String>, SettingsError> {
+    const NAME: &str = "COMMIT_REPORT_RECIPIENTS";
+    /// Postmark refuses a message to more.
+    const MOST: usize = 50;
+    let recipients: Vec<String> = get(NAME)
+        .unwrap_or_default()
+        .split(',')
+        .map(str::trim)
+        .filter(|address| !address.is_empty())
+        .map(str::to_owned)
+        .collect();
+    if recipients.len() > MOST {
+        return Err(invalid(NAME, format!("must name at most {MOST} addresses")));
+    }
+    for (index, address) in recipients.iter().enumerate() {
+        let plain = !address
+            .chars()
+            .any(|c| c.is_whitespace() || matches!(c, ';' | '<' | '>'));
+        let whole = address.split_once('@').is_some_and(|(name, host)| {
+            !name.is_empty() && !host.is_empty() && !host.contains('@')
+        });
+        if !(plain && whole) {
+            return Err(invalid(
+                NAME,
+                format!("entry {} is not a plain email address", index + 1),
+            ));
+        }
+    }
+    Ok(recipients)
 }
 
 fn load_api_server_settings(
@@ -1179,10 +1222,10 @@ mod tests {
     use super::{
         AccountsSettings, IntegrationSettings, LimitSettings, ProofIssuers, RETIRED_VARIABLES,
         RuntimeEnvironment, RuntimeProfile, RuntimeRoles, SettingsError, WorkerSettings,
-        accounts_addresses, environment_from_value, load_email_settings, load_runtime_roles,
-        parse_accounts_origin, parse_url_value, public_base_url_of, runtime_database_url,
-        validate_database_transport, validate_domain_limit_caps, validate_i64_quantity,
-        validate_integrations, validate_public_base_url, validate_shutdown,
+        accounts_addresses, environment_from_value, load_email_settings, load_report_recipients,
+        load_runtime_roles, parse_accounts_origin, parse_url_value, public_base_url_of,
+        runtime_database_url, validate_database_transport, validate_domain_limit_caps,
+        validate_i64_quantity, validate_integrations, validate_public_base_url, validate_shutdown,
         validate_worker_settings,
     };
 
@@ -1310,6 +1353,41 @@ mod tests {
         assert!(normal.is_ok_and(|email| {
             email.token.is_none() && email.endpoint.host_str() == Some("api.postmarkapp.com")
         }));
+    }
+
+    #[test]
+    fn bug_reports_go_to_the_addresses_in_the_settings() {
+        let load = |value: &'static str| {
+            load_report_recipients(|name| {
+                (name == "COMMIT_REPORT_RECIPIENTS").then(|| value.to_owned())
+            })
+        };
+        assert!(
+            load(" one@example.test, ,two@example.test ")
+                .is_ok_and(|all| all == ["one@example.test", "two@example.test"])
+        );
+        assert!(load(",").is_ok_and(|all| all.is_empty()));
+        assert!(load_report_recipients(|_| None).is_ok_and(|all| all.is_empty()));
+        for wrong in [
+            "one@example.test,secret-name",
+            "one@example.test,secret-name@",
+            "one@example.test,@secret-name",
+            "one@example.test,secret name@example.test",
+            "one@example.test,secret-name@example.test;two@example.test",
+            "one@example.test,secret-name <two@example.test>",
+        ] {
+            let error = load(wrong).err().map(|error| error.to_string());
+            assert!(
+                error.as_deref().is_some_and(|text| {
+                    text.contains("COMMIT_REPORT_RECIPIENTS")
+                        && text.contains("entry 2")
+                        && !text.contains("secret-name")
+                }),
+                "{error:?}"
+            );
+        }
+        let many = vec!["one@example.test"; 51].join(",");
+        assert!(load_report_recipients(|_| Some(many.clone())).is_err());
     }
 
     #[test]

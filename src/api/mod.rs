@@ -78,6 +78,8 @@ pub struct AppState {
     pub(crate) notifications: Arc<NotificationSettingsService>,
     pub(crate) accounts: Arc<AccountService>,
     pub(crate) webhook_secret: Option<SecretString>,
+    /// Who gets bug reports, separated by commas; empty for nobody.
+    pub(crate) report_recipients: String,
     pub(crate) app_id: String,
     pub(crate) accounts_url: String,
     pub(crate) accounts_backend_url: String,
@@ -111,6 +113,7 @@ impl AppState {
             notifications,
             accounts,
             webhook_secret: None,
+            report_recipients: String::new(),
             app_id: crate::config::DEFAULT_APP_ID.to_owned(),
             accounts_url: endpoints::ACCOUNTS_URL.to_owned(),
             accounts_backend_url: endpoints::ACCOUNTS_BACKEND_URL.to_owned(),
@@ -123,6 +126,13 @@ impl AppState {
     #[must_use]
     pub fn with_webhook_secret(mut self, secret: Option<SecretString>) -> Self {
         self.webhook_secret = secret;
+        self
+    }
+
+    /// Sets who gets bug reports by email. Without anybody they are only saved.
+    #[must_use]
+    pub fn with_report_recipients(mut self, recipients: &[String]) -> Self {
+        self.report_recipients = recipients.join(",");
         self
     }
 
@@ -213,6 +223,7 @@ impl AppState {
             settings.server.public_base_url.clone(),
         )
         .with_webhook_secret(integrations.accounts.webhook_secret.clone())
+        .with_report_recipients(&settings.report_recipients)
         .with_accounts(
             integrations.accounts.app_id.clone(),
             integrations
@@ -348,6 +359,11 @@ pub async fn serve(mut settings: Settings) -> anyhow::Result<()> {
     if settings.integrations.accounts.webhook_secret.is_none() {
         tracing::warn!(
             "COMMIT_ACCOUNTS_WEBHOOK_SECRET is not set: POST /webhook/ answers 503 until it is"
+        );
+    }
+    if settings.report_recipients.is_empty() {
+        tracing::warn!(
+            "COMMIT_REPORT_RECIPIENTS names nobody: bug reports are saved, but not emailed"
         );
     }
     if settings.integrations.accounts.proof_issuers.is_empty() {

@@ -22,7 +22,7 @@ Public endpoint: https://backend.commit.teamofsilicons.com
   Commit key retrieval, rotation, old-key rejection, cleanup, deletion,
   deleted-key rejection, restoration, and cleanup after restoration.
   Both environments created for this check were retired afterward.
-- Namecheap authoritative DNS points to `44.214.143.90`; HTTPS is valid.
+- Namecheap authoritative DNS points to the server's address; HTTPS is valid.
 - Database CloudFormation import drift detection: `IN_SYNC`.
 
 ## Not completed

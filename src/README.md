@@ -80,6 +80,7 @@ Tests that need PostgreSQL are skipped, and still count as passed, unless `COMMI
 | `COMMIT_ACCOUNTS_WEBHOOK_SECRET` | Checks events from Silicon Accounts (secret). Without it `/webhook/` answers 503. |
 | `COMMIT_PROOF_ISSUERS` | Which apps may act for an account, per action. Empty refuses all of them. |
 | `COMMIT_POSTMARK_SERVER_TOKEN` | Lets the worker send email (secret). |
+| `COMMIT_REPORT_RECIPIENTS` | Who gets bug reports by email, separated by commas (private). Empty: they are only saved, and the log says so. |
 
 Every default address is in [`client/src/endpoints.rs`](../client/src/endpoints.rs), which the CLI and the client share.
 

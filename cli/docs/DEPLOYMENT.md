@@ -19,11 +19,11 @@ Use the reviewed role template; do not grant blanket table deletion or routine e
 `tests/postgres_runtime_grants.sql` checks the result.
 
 The API needs `COMMIT_APP_SECRET`, `COMMIT_ACCOUNTS_WEBHOOK_SECRET` and, for apps that act for accounts,
-`COMMIT_PROOF_ISSUERS` ([Silicon Accounts integration](ACCOUNTS.md)). Health and readiness endpoints are `/healthz` and
-`/readyz`; the product API is mounted at `/api/v1/`, and Silicon Accounts events arrive at `/webhook/`.
+`COMMIT_PROOF_ISSUERS` ([Silicon Accounts integration](ACCOUNTS.md)). `COMMIT_REPORT_RECIPIENTS` says who gets bug
+reports by email. Health and readiness endpoints are `/healthz` and `/readyz`; the product API is mounted at `/api/v1/`,
+and Silicon Accounts events arrive at `/webhook/`.
 
 The first deployment of the Silicon Accounts build follows the [cutover runbook](migration/cutover.md): after the
 migration, link the existing data with `commit-migrate link-identities`.
 
-The release steps for today's production machine are in
-[`deploy/shared-host/RELEASE.md`](../deploy/shared-host/RELEASE.md).
+Commit's own production runs as pods. [`deploy/`](../deploy/README.md) says what they need and how a release goes.

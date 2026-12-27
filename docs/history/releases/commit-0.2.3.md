@@ -46,7 +46,7 @@ and packaging rejection.
   Registry API, sparse index, and downloaded archives agree on checksums and
   embed the source revision above.
 - Production API and worker use the same ARM64 image:
-  `234951665042.dkr.ecr.us-east-1.amazonaws.com/silicon-commit@sha256:caeaf3c3523ef774420ad877b229d8232d2327b4917bc446ea6f09805256d6f2`.
+  `AWS_ACCOUNT.dkr.ecr.us-east-1.amazonaws.com/silicon-commit@sha256:caeaf3c3523ef774420ad877b229d8232d2327b4917bc446ea6f09805256d6f2`.
 - Frontend Vercel deployment: `dpl_6eAMoiFANrnZb2sRUL8erfe48DFw`, aliased to
   <https://commit.teamofsilicons.com>. Public JavaScript and CSS match the local
   build. Anonymous session and IAM authorization redirects passed.

@@ -139,11 +139,11 @@ To go back, swap the two folders again.
 2. Is its C library (`ldd --version`) new enough for programs built on Debian 12, as the `Dockerfile` does? How were the
    programs that run there now built?
 3. How do you get a root shell, and who can? The machine was set up through AWS Systems Manager.
-4. How do files get onto it? `deploy/aws/host.py` is set to the previous machine.
+4. How do files get onto it?
 5. Where does the database run: still the RDS instance `silicon-commit-production`, or somewhere else? Is it called
    `silicon_commit`, `silicon_commit_accounts` or something else? Which computers can reach it, and do they have `psql`?
-6. What are the schema owner, the API role and the worker role called? `postgres_runtime_grants.sql`, `aws/bootstrap.py`
-   and `parallel/install.py` each use other names. Which administrator runs the grants, and can it act as both the API
+6. What are the schema owner, the API role and the worker role called? `postgres_runtime_grants.sql` and
+   `parallel/install.py` use different names. Which administrator runs the grants, and can it act as both the API
    and the worker role? The file that checks the grants needs that.
 7. Where are the passwords of the schema owner and that administrator kept?
 8. How are backups made today, who can make one, and has one ever been restored?

@@ -2,6 +2,12 @@
 
 Changes to the Commit service, the `commit` CLI and the `silicon-commit-client` crate, which share one version.
 
+## Not released yet
+
+- Who gets bug reports by email is a setting of the API, `COMMIT_REPORT_RECIPIENTS`, no longer part of the program.
+  **For whoever runs Commit: set it before this update.** Without it reports are saved but not emailed: the log says so,
+  and the answer of `POST /api/v1/reports` has `queued: false`.
+
 ## 0.7.0
 
 **Everybody who uses the `commit` command has to sign in once more after this update, with `commit login`. Silicons

@@ -27,6 +27,7 @@ VALUES = {
     "COMMIT_API_DATABASE_ROLE": "commit_api",
     "COMMIT_WORKER_DATABASE_ROLE": "commit_worker",
     "COMMIT_PROOF_ISSUERS": "commit.todos.list=interface",
+    "COMMIT_REPORT_RECIPIENTS": "one@example.test,two@example.test",
     "COMMIT_DATABASE_MAX_CONNECTIONS": "5",
     "COMMIT_LOG": "silicon_commit=info",
     "COMMIT_API_DATABASE_URL": database("commit_api"),

@@ -8,7 +8,7 @@ mod common;
 use std::{
     sync::{
         Arc,
-        atomic::{AtomicBool, Ordering},
+        atomic::{AtomicBool, AtomicU64, Ordering},
     },
     time::Duration,
 };
@@ -287,6 +287,17 @@ fn test_router(
     webhook: bool,
     collaboration: bool,
 ) -> anyhow::Result<Router> {
+    router_with_recipients(pool, accounts, issuers, webhook, collaboration, &[])
+}
+
+fn router_with_recipients(
+    pool: &PgPool,
+    accounts: &Accounts,
+    issuers: &str,
+    webhook: bool,
+    collaboration: bool,
+    report_recipients: &[String],
+) -> anyhow::Result<Router> {
     let settings = AccountsSettings {
         issuer: Some(ISSUER.to_owned()),
         pages_url: None,
@@ -336,6 +347,7 @@ fn test_router(
         "http://127.0.0.1:4141/api/v1".parse()?,
     )
     .with_webhook_secret(settings.webhook_secret.clone())
+    .with_report_recipients(report_recipients)
     .with_accounts("commit", ISSUER, accounts.server.uri());
     let state = if collaboration {
         state.with_collaboration_origins(&accounts.server.uri(), &accounts.server.uri())?
@@ -346,7 +358,8 @@ fn test_router(
         bind_addr: "127.0.0.1:0".parse()?,
         public_base_url: "http://127.0.0.1:4141/api/v1".parse()?,
         cors_allowed_origins: vec![],
-        request_timeout: Duration::from_secs(10),
+        // Longer than all the slow answers of a stand-in together.
+        request_timeout: Duration::from_secs(30),
         max_body_bytes: 1_048_576,
         concurrency_limit: 16,
         shutdown_delay: Duration::ZERO,
@@ -1703,12 +1716,17 @@ async fn reads_at_the_same_moment_share_one_check_and_changes_never_do() -> anyh
     let accounts = Accounts::start(&[&ada]).await;
     let token = accounts.token(&ada);
     let credential = bearer(&token);
-    // Slow enough that requests made together are all waiting for the same answer.
+    // Slow enough that requests made together are all waiting for the same answer. Before each
+    // question every read also asks the database, and on a busy computer one of them may get its
+    // answer from there much later than the others. So the answers that count take long.
+    let long = 3_000;
+    let short = 500;
+    let takes = Arc::new(AtomicU64::new(long));
     Mock::given(method("GET"))
         .and(path("/v1/userinfo"))
         .respond_with(
             ResponseTemplate::new(200)
-                .set_delay(Duration::from_millis(500))
+                .set_delay(Duration::from_millis(long))
                 .set_body_json(ada.app_view()),
         )
         .with_priority(1)
@@ -1716,11 +1734,12 @@ async fn reads_at_the_same_moment_share_one_check_and_changes_never_do() -> anyh
         .await;
     let active = Arc::new(AtomicBool::new(true));
     let says = Arc::clone(&active);
+    let delay = Arc::clone(&takes);
     Mock::given(method("POST"))
         .and(path("/v1/oauth/introspect"))
         .respond_with(move |_: &wiremock::Request| {
             ResponseTemplate::new(200)
-                .set_delay(Duration::from_millis(500))
+                .set_delay(Duration::from_millis(delay.load(Ordering::SeqCst)))
                 .set_body_json(json!({
                     "active": says.load(Ordering::SeqCst), "client_id": "commit", "token_type": "access_token"
                 }))
@@ -1728,15 +1747,17 @@ async fn reads_at_the_same_moment_share_one_check_and_changes_never_do() -> anyh
         .with_priority(1)
         .mount(&accounts.server)
         .await;
+    let delay = Arc::clone(&takes);
+    let context = json!({
+        "account_uuid": ada.uuid, "organizations": [], "groups": [], "share_targets": []
+    });
     Mock::given(method("GET"))
         .and(path("/v1/integrations/commit/me"))
-        .respond_with(
+        .respond_with(move |_: &wiremock::Request| {
             ResponseTemplate::new(200)
-                .set_delay(Duration::from_millis(500))
-                .set_body_json(json!({
-                    "account_uuid": ada.uuid, "organizations": [], "groups": [], "share_targets": []
-                })),
-        )
+                .set_delay(Duration::from_millis(delay.load(Ordering::SeqCst)))
+                .set_body_json(&context)
+        })
         .with_priority(1)
         .mount(&accounts.server)
         .await;
@@ -1780,6 +1801,7 @@ async fn reads_at_the_same_moment_share_one_check_and_changes_never_do() -> anyh
         ensure!(reply.status == StatusCode::OK, "{}", reply.body);
     }
     ensure!(asked().await == (1, 1, 1), "{:?}", asked().await);
+    takes.store(short, Ordering::SeqCst);
 
     // Nothing is remembered: the next read asks again.
     ensure!(read().await??.status == StatusCode::OK);
@@ -1819,8 +1841,10 @@ async fn reads_at_the_same_moment_share_one_check_and_changes_never_do() -> anyh
         "{}",
         refused.body
     );
-    // What Accounts reports by webhook counts for reads that share a check that said yes.
+    // What Accounts reports by webhook counts for reads that share a check that said yes. It has to
+    // be saved before that check ends.
     active.store(true, Ordering::SeqCst);
+    takes.store(long, Ordering::SeqCst);
     let first = read();
     tokio::time::sleep(Duration::from_millis(100)).await;
     sqlx::query("INSERT INTO commit.account_lifecycle(uuid,revoked_before) VALUES($1,now()) ON CONFLICT(uuid) DO UPDATE SET revoked_before=now()")
@@ -1834,6 +1858,58 @@ async fn reads_at_the_same_moment_share_one_check_and_changes_never_do() -> anyh
             "{}",
             reply.body
         );
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn bug_reports_go_to_the_people_in_the_settings_or_are_only_saved() -> anyhow::Result<()> {
+    let Some(pool) = test_pool().await? else {
+        return Ok(());
+    };
+    let ada = Account::carbon("report-ada");
+    let accounts = Accounts::start(&[&ada]).await;
+    let token = accounts.token(&ada);
+    accounts.userinfo(&token, &ada).await;
+    let credential = bearer(&token);
+    let people = ["one@example.test".to_owned(), "two@example.test".to_owned()];
+    for (recipients, saved_for, queued, status) in [
+        (
+            &people[..],
+            "one@example.test,two@example.test",
+            true,
+            "pending",
+        ),
+        (&[], "", false, "failed"),
+    ] {
+        let app = router_with_recipients(&pool, &accounts, "", false, false, recipients)?;
+        let reply = call(
+            &app,
+            Method::POST,
+            "/api/v1/reports",
+            Some(&credential),
+            Some(json!({"message": "Steps to reproduce"})),
+            &[],
+        )
+        .await?;
+        ensure!(
+            reply.status == StatusCode::OK && reply.body["queued"] == queued,
+            "{} {}",
+            reply.status,
+            reply.body
+        );
+        let id: uuid::Uuid = reply.body["id"].as_str().context("an id")?.parse()?;
+        let row: (String, String) =
+            sqlx::query_as("SELECT recipient, status FROM commit.email_jobs WHERE id = $1")
+                .bind(id)
+                .fetch_one(&pool)
+                .await?;
+        ensure!(row == (saved_for.to_owned(), status.to_owned()), "{row:?}");
+        // Nothing stays waiting for other tests.
+        sqlx::query("UPDATE commit.email_jobs SET status = 'delivered' WHERE id = $1")
+            .bind(id)
+            .execute(&pool)
+            .await?;
     }
     Ok(())
 }

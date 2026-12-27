@@ -11,13 +11,14 @@ Placeholders used below:
 | --- | --- | --- |
 | `SECRET_ARN` | ARN of the Secrets Manager secret `silicon-commit/production` | `aws secretsmanager describe-secret --profile silicon-production --region us-east-1 --secret-id silicon-commit/production --query ARN --output text` |
 | `DATABASE_HOST` | endpoint of the RDS instance `silicon-commit-production` | `aws rds describe-db-instances --profile silicon-production --region us-east-1 --db-instance-identifier silicon-commit-production --query 'DBInstances[0].Endpoint.Address' --output text` |
-| `IMAGE` | the 0.5.0 backend image as `234951665042.dkr.ecr.us-east-1.amazonaws.com/silicon-commit@sha256:…` | the digest printed by `docker buildx build --push`, or `aws ecr describe-images --repository-name silicon-commit …` |
+| `IMAGE` | the 0.5.0 backend image as `AWS_ACCOUNT.dkr.ecr.us-east-1.amazonaws.com/silicon-commit@sha256:…` | the digest printed by `docker buildx build --push`, or `aws ecr describe-images --repository-name silicon-commit …` |
 | `COMMIT_APP_SECRET` | the app secret of app `commit`, shown once when the app was created at Silicon Apps | your secret store; if it is lost, rotate it (step 3) |
 | `INTERFACE` | the Silicon Interface's app id at Silicon Accounts | the Interface's own configuration |
 
 `deploy/aws/host.py` runs a command on the Commit host (or copies a file there) through Systems Manager with the
 `silicon-production` profile; `deploy/aws/cutover.py` runs on the host the two steps that need the private
-database. Both are in this repository; see [`deploy/aws/README.md`](../../deploy/aws/README.md).
+database. Both, and the rest of `deploy/aws/`, were removed on 2026-12-27, after that server was gone; Git's history
+has them.
 
 ## What ships together, and the order relative to the other apps
 
@@ -61,7 +62,7 @@ database. Both are in this repository; see [`deploy/aws/README.md`](../../deploy
      which builds and packs every target and publishes nothing). Download the artifact
      `commit-silicon-apps-release` and check it: `shasum -a 256 -c SHA256SUMS`.
    - Backend image: push the branch `release/0.5.0` (the `backend-image.yml` artifact), or build and push to
-     ECR as in [`deploy/aws/README.md`](../../deploy/aws/README.md) (**run at cutover**). Note the digest: that
+     ECR as `deploy/aws/README.md` described (**run at cutover**). Note the digest: that
      is `IMAGE`.
 
 3. **Commit's app at Silicon Accounts** (the app exists; set it up as the app itself).
