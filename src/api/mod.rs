@@ -610,7 +610,7 @@ pub fn router(state: AppState, settings: &ServerSettings) -> Result<Router, ApiB
     let health = health::routes(state.pool.clone(), state.stopping.clone());
     let stopping = state.stopping.clone();
     let product_api = Router::new()
-        .nest("/api/v1", api)
+        .nest("/api", api)
         .route("/webhook/", post(webhooks::receive))
         .layer(DefaultBodyLimit::max(settings.max_body_bytes))
         .layer(middleware::from_fn_with_state(
@@ -620,7 +620,8 @@ pub fn router(state: AppState, settings: &ServerSettings) -> Result<Router, ApiB
         .layer(middleware::from_fn_with_state(
             settings.request_timeout,
             request_timeout,
-        ));
+        ))
+        .layer(middleware::from_fn(health::count));
     let app = Router::new()
         .route("/openapi.yaml", get(openapi))
         .route("/interface", get(interface_guide))
@@ -1034,39 +1035,39 @@ mod tests {
 
     fn cases() -> Vec<Case> {
         vec![
-            case(Method::GET, "/api/v1/boards", None, "commit.boards.read"),
+            case(Method::GET, "/api/boards", None, "commit.boards.read"),
             write(
                 Method::POST,
-                "/api/v1/boards",
+                "/api/boards",
                 None,
                 "commit.boards.manage",
                 r#"{"name":"Test board"}"#,
             ),
-            case(Method::GET, "/api/v1/work", None, "commit.work.read"),
-            case(Method::GET, "/api/v1/people", None, "commit.people.read"),
+            case(Method::GET, "/api/work", None, "commit.work.read"),
+            case(Method::GET, "/api/people", None, "commit.people.read"),
             case(
                 Method::GET,
-                "/api/v1/organizations",
+                "/api/organizations",
                 None,
                 "commit.organizations.read",
             ),
             case(
                 Method::GET,
-                "/api/v1/contacts",
+                "/api/contacts",
                 None,
                 "commit.contacts.read",
             ),
             write(
                 Method::PUT,
-                "/api/v1/contacts/connection",
+                "/api/contacts/connection",
                 None,
                 "commit.contacts.write",
                 r#"{"enabled":true}"#,
             ),
-            case(Method::GET, "/api/v1/me", None, action::ME_READ),
+            case(Method::GET, "/api/me", None, action::ME_READ),
             case(
                 Method::GET,
-                "/api/v1/email-settings",
+                "/api/email-settings",
                 None,
                 action::EMAIL_SETTINGS_READ,
             ),
@@ -1074,85 +1075,85 @@ mod tests {
                 body: Some(r#"{"email":""}"#),
                 ..case(
                     Method::PUT,
-                    "/api/v1/email-settings",
+                    "/api/email-settings",
                     None,
                     action::EMAIL_SETTINGS_UPDATE,
                 )
             },
             write(
                 Method::POST,
-                "/api/v1/reports",
+                "/api/reports",
                 None,
                 action::REPORTS_CREATE,
                 r#"{"message":"broken"}"#,
             ),
             case(
                 Method::GET,
-                "/api/v1/silicons/si:scout/allowed-accounts",
+                "/api/silicons/si:scout/allowed-accounts",
                 None,
                 action::ALLOWLIST_READ,
             ),
             case(
                 Method::PUT,
-                "/api/v1/silicons/si:scout/allowed-accounts/c:ada",
+                "/api/silicons/si:scout/allowed-accounts/c:ada",
                 None,
                 action::ALLOWLIST_UPDATE,
             ),
             case(
                 Method::DELETE,
-                "/api/v1/silicons/si:scout/allowed-accounts/c:ada",
+                "/api/silicons/si:scout/allowed-accounts/c:ada",
                 None,
                 action::ALLOWLIST_UPDATE,
             ),
             case(
                 Method::GET,
-                "/api/v1/todos",
-                Some("/api/v1/obo/todos/list"),
+                "/api/todos",
+                Some("/api/obo/todos/list"),
                 action::TODOS_LIST,
             ),
             write(
                 Method::POST,
-                "/api/v1/todos",
-                Some("/api/v1/obo/todos/create"),
+                "/api/todos",
+                Some("/api/obo/todos/create"),
                 action::TODOS_CREATE,
                 r#"{"title":"work","assigned_to":"si:one"}"#,
             ),
             case(
                 Method::GET,
-                "/api/v1/todos/018f268d-715a-7b72-8f0f-41f16f9af553",
-                Some("/api/v1/obo/todos/018f268d-715a-7b72-8f0f-41f16f9af553/read"),
+                "/api/todos/018f268d-715a-7b72-8f0f-41f16f9af553",
+                Some("/api/obo/todos/018f268d-715a-7b72-8f0f-41f16f9af553/read"),
                 action::TODOS_READ,
             ),
             write(
                 Method::PATCH,
-                "/api/v1/todos/018f268d-715a-7b72-8f0f-41f16f9af553",
-                Some("/api/v1/obo/todos/018f268d-715a-7b72-8f0f-41f16f9af553/update"),
+                "/api/todos/018f268d-715a-7b72-8f0f-41f16f9af553",
+                Some("/api/obo/todos/018f268d-715a-7b72-8f0f-41f16f9af553/update"),
                 action::TODOS_UPDATE,
                 r#"{"title":"changed"}"#,
             ),
             case(
                 Method::DELETE,
-                "/api/v1/todos/018f268d-715a-7b72-8f0f-41f16f9af553",
-                Some("/api/v1/obo/todos/018f268d-715a-7b72-8f0f-41f16f9af553/delete"),
+                "/api/todos/018f268d-715a-7b72-8f0f-41f16f9af553",
+                Some("/api/obo/todos/018f268d-715a-7b72-8f0f-41f16f9af553/delete"),
                 action::TODOS_DELETE,
             ),
             case(
                 Method::GET,
-                "/api/v1/todos/018f268d-715a-7b72-8f0f-41f16f9af553/notes",
-                Some("/api/v1/obo/todos/018f268d-715a-7b72-8f0f-41f16f9af553/notes/list"),
+                "/api/todos/018f268d-715a-7b72-8f0f-41f16f9af553/notes",
+                Some("/api/obo/todos/018f268d-715a-7b72-8f0f-41f16f9af553/notes/list"),
                 action::TODO_NOTES_LIST,
             ),
             write(
                 Method::POST,
-                "/api/v1/todos/018f268d-715a-7b72-8f0f-41f16f9af553/notes",
-                Some("/api/v1/obo/todos/018f268d-715a-7b72-8f0f-41f16f9af553/notes/create"),
+                "/api/todos/018f268d-715a-7b72-8f0f-41f16f9af553/notes",
+                Some("/api/obo/todos/018f268d-715a-7b72-8f0f-41f16f9af553/notes/create"),
                 action::TODO_NOTES_CREATE,
                 r#"{"body":"note"}"#,
             ),
             case(
                 Method::GET,
-                "/api/v1/notification-settings",
-                Some("/api/v1/obo/notification-settings/read"),
+                "/api/notification-settings",
+                Some("/api/obo/notification-settings/read"),
                 action::NOTIFICATION_SETTINGS_READ,
             ),
             Case {
@@ -1160,16 +1161,16 @@ mod tests {
                 if_match: true,
                 ..case(
                     Method::PUT,
-                    "/api/v1/notification-settings",
-                    Some("/api/v1/obo/notification-settings/update"),
+                    "/api/notification-settings",
+                    Some("/api/obo/notification-settings/update"),
                     action::NOTIFICATION_SETTINGS_UPDATE,
                 )
             },
             case(
                 Method::GET,
-                "/api/v1/todos/018f268d-715a-7b72-8f0f-41f16f9af553/notification-subscription",
+                "/api/todos/018f268d-715a-7b72-8f0f-41f16f9af553/notification-subscription",
                 Some(
-                    "/api/v1/obo/todos/018f268d-715a-7b72-8f0f-41f16f9af553/notification-subscription/read",
+                    "/api/obo/todos/018f268d-715a-7b72-8f0f-41f16f9af553/notification-subscription/read",
                 ),
                 action::TODO_SUBSCRIPTION_READ,
             ),
@@ -1178,43 +1179,43 @@ mod tests {
                 if_match: true,
                 ..case(
                     Method::PUT,
-                    "/api/v1/todos/018f268d-715a-7b72-8f0f-41f16f9af553/notification-subscription",
+                    "/api/todos/018f268d-715a-7b72-8f0f-41f16f9af553/notification-subscription",
                     Some(
-                        "/api/v1/obo/todos/018f268d-715a-7b72-8f0f-41f16f9af553/notification-subscription/update",
+                        "/api/obo/todos/018f268d-715a-7b72-8f0f-41f16f9af553/notification-subscription/update",
                     ),
                     action::TODO_SUBSCRIPTION_UPDATE,
                 )
             },
             case(
                 Method::GET,
-                "/api/v1/projects",
-                Some("/api/v1/obo/projects/list"),
+                "/api/projects",
+                Some("/api/obo/projects/list"),
                 action::PROJECTS_LIST,
             ),
             write(
                 Method::POST,
-                "/api/v1/projects",
-                Some("/api/v1/obo/projects/create"),
+                "/api/projects",
+                Some("/api/obo/projects/create"),
                 action::PROJECTS_CREATE,
                 r#"{"name":"project","silicon_ids":["si:one"]}"#,
             ),
             case(
                 Method::GET,
-                "/api/v1/projects/018f268d-715a-7b72-8f0f-41f16f9af554",
-                Some("/api/v1/obo/projects/018f268d-715a-7b72-8f0f-41f16f9af554/read"),
+                "/api/projects/018f268d-715a-7b72-8f0f-41f16f9af554",
+                Some("/api/obo/projects/018f268d-715a-7b72-8f0f-41f16f9af554/read"),
                 action::PROJECTS_READ,
             ),
             write(
                 Method::PATCH,
-                "/api/v1/projects/018f268d-715a-7b72-8f0f-41f16f9af554",
-                Some("/api/v1/obo/projects/018f268d-715a-7b72-8f0f-41f16f9af554/update"),
+                "/api/projects/018f268d-715a-7b72-8f0f-41f16f9af554",
+                Some("/api/obo/projects/018f268d-715a-7b72-8f0f-41f16f9af554/update"),
                 action::PROJECTS_UPDATE,
                 r#"{"name":"changed"}"#,
             ),
             case(
                 Method::GET,
-                "/api/v1/projects/018f268d-715a-7b72-8f0f-41f16f9af554/diary",
-                Some("/api/v1/obo/projects/018f268d-715a-7b72-8f0f-41f16f9af554/diary/read"),
+                "/api/projects/018f268d-715a-7b72-8f0f-41f16f9af554/diary",
+                Some("/api/obo/projects/018f268d-715a-7b72-8f0f-41f16f9af554/diary/read"),
                 action::DIARY_READ,
             ),
             Case {
@@ -1222,39 +1223,39 @@ mod tests {
                 if_match: true,
                 ..case(
                     Method::PUT,
-                    "/api/v1/projects/018f268d-715a-7b72-8f0f-41f16f9af554/diary",
-                    Some("/api/v1/obo/projects/018f268d-715a-7b72-8f0f-41f16f9af554/diary/update"),
+                    "/api/projects/018f268d-715a-7b72-8f0f-41f16f9af554/diary",
+                    Some("/api/obo/projects/018f268d-715a-7b72-8f0f-41f16f9af554/diary/update"),
                     action::DIARY_UPDATE,
                 )
             },
             case(
                 Method::GET,
-                "/api/v1/projects/018f268d-715a-7b72-8f0f-41f16f9af554/entries",
+                "/api/projects/018f268d-715a-7b72-8f0f-41f16f9af554/entries",
                 None,
                 action::PROJECTS_READ,
             ),
             case(
                 Method::GET,
-                "/api/v1/projects/018f268d-715a-7b72-8f0f-41f16f9af554/versions",
+                "/api/projects/018f268d-715a-7b72-8f0f-41f16f9af554/versions",
                 None,
                 action::PROJECTS_READ,
             ),
             case(
                 Method::GET,
-                "/api/v1/projects/018f268d-715a-7b72-8f0f-41f16f9af554/versions/3",
+                "/api/projects/018f268d-715a-7b72-8f0f-41f16f9af554/versions/3",
                 None,
                 action::PROJECTS_READ,
             ),
             case(
                 Method::GET,
-                "/api/v1/projects/018f268d-715a-7b72-8f0f-41f16f9af554/tasks",
-                Some("/api/v1/obo/projects/018f268d-715a-7b72-8f0f-41f16f9af554/tasks/list"),
+                "/api/projects/018f268d-715a-7b72-8f0f-41f16f9af554/tasks",
+                Some("/api/obo/projects/018f268d-715a-7b72-8f0f-41f16f9af554/tasks/list"),
                 action::PROJECT_TASKS_LIST,
             ),
             write(
                 Method::POST,
-                "/api/v1/projects/018f268d-715a-7b72-8f0f-41f16f9af554/tasks",
-                Some("/api/v1/obo/projects/018f268d-715a-7b72-8f0f-41f16f9af554/tasks/create"),
+                "/api/projects/018f268d-715a-7b72-8f0f-41f16f9af554/tasks",
+                Some("/api/obo/projects/018f268d-715a-7b72-8f0f-41f16f9af554/tasks/create"),
                 action::PROJECT_TASKS_CREATE,
                 r#"{"title":"task"}"#,
             ),
@@ -1262,9 +1263,9 @@ mod tests {
                 body: Some(r#"{"title":"changed"}"#),
                 ..case(
                     Method::PATCH,
-                    "/api/v1/projects/018f268d-715a-7b72-8f0f-41f16f9af554/tasks/018f268d-715a-7b72-8f0f-41f16f9af555",
+                    "/api/projects/018f268d-715a-7b72-8f0f-41f16f9af554/tasks/018f268d-715a-7b72-8f0f-41f16f9af555",
                     Some(
-                        "/api/v1/obo/projects/018f268d-715a-7b72-8f0f-41f16f9af554/tasks/018f268d-715a-7b72-8f0f-41f16f9af555/update",
+                        "/api/obo/projects/018f268d-715a-7b72-8f0f-41f16f9af554/tasks/018f268d-715a-7b72-8f0f-41f16f9af555/update",
                     ),
                     action::PROJECT_TASKS_UPDATE,
                 )
@@ -1273,35 +1274,35 @@ mod tests {
                 idempotent: true,
                 ..case(
                     Method::POST,
-                    "/api/v1/projects/018f268d-715a-7b72-8f0f-41f16f9af554/tasks/018f268d-715a-7b72-8f0f-41f16f9af555/claim",
+                    "/api/projects/018f268d-715a-7b72-8f0f-41f16f9af554/tasks/018f268d-715a-7b72-8f0f-41f16f9af555/claim",
                     None,
                     action::PROJECT_TASKS_CLAIM,
                 )
             },
             case(
                 Method::DELETE,
-                "/api/v1/projects/018f268d-715a-7b72-8f0f-41f16f9af554/tasks/018f268d-715a-7b72-8f0f-41f16f9af555",
+                "/api/projects/018f268d-715a-7b72-8f0f-41f16f9af554/tasks/018f268d-715a-7b72-8f0f-41f16f9af555",
                 None,
                 action::PROJECT_TASKS_DELETE,
             ),
             write(
                 Method::POST,
-                "/api/v1/projects/018f268d-715a-7b72-8f0f-41f16f9af554/blockers",
-                Some("/api/v1/obo/projects/018f268d-715a-7b72-8f0f-41f16f9af554/blockers/create"),
+                "/api/projects/018f268d-715a-7b72-8f0f-41f16f9af554/blockers",
+                Some("/api/obo/projects/018f268d-715a-7b72-8f0f-41f16f9af554/blockers/create"),
                 action::PROJECT_BLOCKERS_CREATE,
                 r#"{"title":"blocked","description":"dependency"}"#,
             ),
             write(
                 Method::POST,
-                "/api/v1/projects/018f268d-715a-7b72-8f0f-41f16f9af554/updates",
-                Some("/api/v1/obo/projects/018f268d-715a-7b72-8f0f-41f16f9af554/updates/create"),
+                "/api/projects/018f268d-715a-7b72-8f0f-41f16f9af554/updates",
+                Some("/api/obo/projects/018f268d-715a-7b72-8f0f-41f16f9af554/updates/create"),
                 action::PROJECT_UPDATES_CREATE,
                 r#"{"title":"milestone","description":"shipped"}"#,
             ),
             write(
                 Method::POST,
-                "/api/v1/projects/018f268d-715a-7b72-8f0f-41f16f9af554/completion",
-                Some("/api/v1/obo/projects/018f268d-715a-7b72-8f0f-41f16f9af554/completion/create"),
+                "/api/projects/018f268d-715a-7b72-8f0f-41f16f9af554/completion",
+                Some("/api/obo/projects/018f268d-715a-7b72-8f0f-41f16f9af554/completion/create"),
                 action::PROJECT_COMPLETION_CREATE,
                 r#"{"title":"complete","description":"done"}"#,
             ),
@@ -1393,7 +1394,7 @@ mod tests {
                 .oneshot(
                     HttpRequest::builder()
                         .method(Method::PATCH)
-                        .uri(format!("/api/v1/projects/{TODO}"))
+                        .uri(format!("/api/projects/{TODO}"))
                         .header(CONTENT_TYPE, "application/json")
                         .header(header::AUTHORIZATION, "Bearer eyJ.test.token")
                         .header("idempotency-key", "sensitive-key")
@@ -1415,11 +1416,11 @@ mod tests {
         let identity = Arc::new(RecordingIdentity::default());
         let app = router(test_state(identity.clone())?, &test_server_settings(4096)?)?;
         for uri in [
-            "/api/v1/iam",
-            "/api/v1/auth/status",
-            "/api/v1/auth/organizations",
-            "/api/v1/testing-context",
-            "/api/v1/test-environments",
+            "/api/iam",
+            "/api/auth/status",
+            "/api/auth/organizations",
+            "/api/testing-context",
+            "/api/test-environments",
             "/internal/honeycomb/organizations/tos/testing-environments/x/operations/prepare",
         ] {
             let response = app
@@ -1431,7 +1432,7 @@ mod tests {
         let response = app
             .oneshot(
                 HttpRequest::builder()
-                    .uri("/api/v1/todos")
+                    .uri("/api/todos")
                     .header("x-org-id", "tos")
                     .header(header::AUTHORIZATION, "Bearer eyJ.test.token")
                     .body(Body::empty())?,
@@ -1455,7 +1456,7 @@ mod tests {
         let response = app
             .oneshot(
                 HttpRequest::builder()
-                    .uri("/api/v1/accounts")
+                    .uri("/api/accounts")
                     .body(Body::empty())?,
             )
             .await?;
@@ -1465,10 +1466,10 @@ mod tests {
         assert_eq!(value["accounts_url"], "http://localhost:9590");
         assert_eq!(value["accounts_backend_url"], "http://127.0.0.1:9589");
         assert_eq!(value["authorize_url"], "http://localhost:9590/authorize");
-        assert_eq!(value["token_url"], "http://127.0.0.1:9589/v1/oauth/token");
+        assert_eq!(value["token_url"], "http://127.0.0.1:9589/oauth/token");
         assert_eq!(
             value["device_authorization_url"],
-            "http://127.0.0.1:9589/v1/device/authorize"
+            "http://127.0.0.1:9589/device/authorize"
         );
         assert!(
             value["scopes"]
@@ -1510,7 +1511,7 @@ mod tests {
             .oneshot(
                 HttpRequest::builder()
                     .method(Method::OPTIONS)
-                    .uri("/api/v1/todos")
+                    .uri("/api/todos")
                     .header(header::ORIGIN, "https://app.example")
                     .header(header::ACCESS_CONTROL_REQUEST_METHOD, "GET")
                     .body(Body::empty())?,
@@ -1526,7 +1527,7 @@ mod tests {
             .clone()
             .oneshot(
                 HttpRequest::builder()
-                    .uri("/api/v1/todos")
+                    .uri("/api/todos")
                     .header(header::ORIGIN, "https://app.example")
                     .body(Body::empty())?,
             )
@@ -1553,7 +1554,7 @@ mod tests {
             .oneshot(
                 HttpRequest::builder()
                     .method(Method::POST)
-                    .uri("/api/v1/todos")
+                    .uri("/api/todos")
                     .header("idempotency-key", "oversized-key")
                     .header(CONTENT_TYPE, "application/json")
                     .body(Body::from(format!(r#"{{"padding":"{}"}}"#, "x".repeat(80))))?,
@@ -1567,7 +1568,7 @@ mod tests {
             .clone()
             .oneshot(
                 HttpRequest::builder()
-                    .uri("/api/v1/todos")
+                    .uri("/api/todos")
                     .header(header::ORIGIN, "https://app.example")
                     .header(&REQUEST_ID_HEADER, "contains a space")
                     .body(Body::empty())?,
@@ -1618,7 +1619,7 @@ mod tests {
         assert_eq!(
             response.headers().get(header::LOCATION),
             Some(&HeaderValue::from_static(
-                "https://commit.example/api/v1/todos/example"
+                "https://commit.example/api/todos/example"
             ))
         );
         Ok(())
@@ -1634,7 +1635,7 @@ mod tests {
         let app = router(state, &settings)?;
 
         let product_request = HttpRequest::builder()
-            .uri("/api/v1/todos")
+            .uri("/api/todos")
             .header(header::AUTHORIZATION, "Bearer eyJ.test.token")
             .body(Body::empty())?;
         let product_app = app.clone();
@@ -1691,7 +1692,7 @@ mod tests {
             serve_until(listener, app, &stopping, stop, &settings).await
         });
 
-        let running = tokio::spawn(async move { raw_request(address, "/api/v1/todos").await });
+        let running = tokio::spawn(async move { raw_request(address, "/api/todos").await });
         tokio::time::timeout(Duration::from_secs(1), identity.entered.acquire())
             .await??
             .forget();
@@ -1733,7 +1734,7 @@ mod tests {
         let app = router(state, &settings)?;
         let listener = TcpListener::bind("127.0.0.1:0").await?;
         let address = listener.local_addr()?;
-        let running = tokio::spawn(async move { raw_request(address, "/api/v1/todos").await });
+        let running = tokio::spawn(async move { raw_request(address, "/api/todos").await });
         let stop = async {
             if let Ok(entered) = identity.entered.acquire().await {
                 entered.forget();
@@ -1800,14 +1801,14 @@ mod tests {
             projects,
             notifications,
             accounts,
-            Url::parse("https://commit.example/api/v1/")?,
+            Url::parse("https://commit.example/api/")?,
         ))
     }
 
     fn test_server_settings(max_body_bytes: usize) -> anyhow::Result<ServerSettings> {
         Ok(ServerSettings {
             bind_addr: "127.0.0.1:0".parse()?,
-            public_base_url: Url::parse("https://commit.example/api/v1/")?,
+            public_base_url: Url::parse("https://commit.example/api/")?,
             cors_allowed_origins: vec![Url::parse("https://app.example/")?],
             request_timeout: Duration::from_secs(1),
             max_body_bytes,

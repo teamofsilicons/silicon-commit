@@ -96,7 +96,7 @@ if (command === 'carbon') {
   });
 } else if (command === 'slt') {
   const tokens = await accounts.siliconLogin(arg('silicon'), arg('stk'), 'commit e2e');
-  const res = await fetch(`${accounts.url}/v1/me/short-lived-tokens`, {
+  const res = await fetch(`${accounts.url}/me/short-lived-tokens`, {
     method: 'POST',
     headers: { authorization: `Bearer ${tokens.access_token}`, 'content-type': 'application/json' },
     body: JSON.stringify({ app_id: arg('app') }),
@@ -117,7 +117,7 @@ if (command === 'carbon') {
   }
 } else if (command === 'approve') {
   const code = arg('code').toUpperCase();
-  const res = await fetch(`${accounts.url}/v1/device/${encodeURIComponent(code)}/approve`, {
+  const res = await fetch(`${accounts.url}/device/${encodeURIComponent(code)}/approve`, {
     method: 'POST',
     headers: { authorization: `Bearer ${arg('token')}` },
   });

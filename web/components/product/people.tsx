@@ -36,7 +36,7 @@ type Directory = {
   share_targets: Target[];
 };
 export function useTeams() {
-  const query = useResource<Directory>("/v1/organizations");
+  const query = useResource<Directory>("/organizations");
   return {
     ...query,
     teams: (query.data?.share_targets ?? [])
@@ -60,10 +60,10 @@ function useDelayed(value: string) {
   return delayed.trim();
 }
 const onePerson = (id: string, signal?: AbortSignal) =>
-  api.get<Person>("/v1/people/resolve", { query: { id }, signal });
+  api.get<Person>("/people/resolve", { query: { id }, signal });
 // All names of a page in one call.
 const personOfPage = together<Person>((ids) =>
-  api.post("/v1/people/resolve", { ids }),
+  api.post("/people/resolve", { ids }),
 );
 function usePerson(id: string, ask: typeof onePerson = personOfPage) {
   return useQuery({
@@ -148,7 +148,7 @@ export function PersonField({
   const suggestions = useQuery({
     queryKey: ["suggest", query],
     queryFn: ({ signal }) =>
-      api.get<{ items: Person[] }>("/v1/people", {
+      api.get<{ items: Person[] }>("/people", {
         query: { q: query, limit: 24 },
         signal,
       }),
@@ -374,7 +374,7 @@ export function Contacts() {
     connected: boolean;
     items: Contact[];
     total: number;
-  }>("/v1/contacts?limit=50&offset=" + offset);
+  }>("/contacts?limit=50&offset=" + offset);
   const action = useAction({ changesPeople: true });
   return (
     <Page width="reading">
@@ -391,7 +391,7 @@ export function Contacts() {
               onSubmit={(e) => {
                 e.preventDefault();
                 void action.run(async () => {
-                  await mutate("/v1/contacts", "POST", {
+                  await mutate("/contacts", "POST", {
                     id,
                     name,
                     trust: Number(trust),
@@ -442,7 +442,7 @@ export function Contacts() {
                     ...c.account,
                     display_name: c.name,
                     pfp_url: c.photo_id
-                      ? "/api/v1/contacts/photos/" + c.photo_id
+                      ? "/api/contacts/photos/" + c.photo_id
                       : c.account.pfp_url,
                   }}
                   note={"Trust " + c.trust}
@@ -478,7 +478,7 @@ export function Contacts() {
             onClick={() =>
               void action.run(
                 () =>
-                  mutate("/v1/contacts/connection", "PUT", { enabled: false }),
+                  mutate("/contacts/connection", "PUT", { enabled: false }),
                 "Contacts disconnected",
               )
             }
@@ -496,7 +496,7 @@ export function Contacts() {
             onClick={() =>
               void action.run(
                 () =>
-                  mutate("/v1/contacts/connection", "PUT", { enabled: true }),
+                  mutate("/contacts/connection", "PUT", { enabled: true }),
                 "Contacts connected",
               )
             }

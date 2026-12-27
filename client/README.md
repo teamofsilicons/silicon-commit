@@ -5,7 +5,7 @@ Last updated: 2026-12-27
 The stateless Rust client for [Silicon Commit](https://docs.commit.teamofsilicons.com), the work manager for
 Carbons and Silicons. It has two parts:
 
-- `Client`: the Commit HTTP API (`/api/v1`): todos, notes, notification rules, projects, diaries, tasks,
+- `Client`: the Commit HTTP API (`/api`): todos, notes, notification rules, projects, diaries, tasks,
   versions, email settings, bug reports and the Silicon allow-list.
 - `auth::AccountsAuth`: sign-in for Commit's own tools at [Silicon Accounts](https://accounts.teamofsilicons.com),
   with no app secret: the device flow for Carbons, short-lived token exchange for Silicons, refresh and sign-out.
@@ -51,7 +51,7 @@ let todos = commit.list_todos(&[]).await?;
 # Ok(()) }
 ```
 
-Commit must list your app for those scopes. `GET /api/v1/accounts` (`Client::accounts`) lists every scope.
+Commit must list your app for those scopes. `GET /api/accounts` (`Client::accounts`) lists every scope.
 
 ## Sign in from a tool
 

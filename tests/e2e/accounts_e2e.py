@@ -100,7 +100,7 @@ class Run:
         apps = self.cfg["stack"].get("apps") or {}
         self.interface_secret = (apps.get("interface") or {}).get("app_secret")
         self.accounts = self.cfg["accounts_api_url"]
-        self.api_base = f"{self.cfg['api_url']}/api/v1"
+        self.api_base = f"{self.cfg['api_url']}/api"
         self.redirect = f"http://localhost:{self.cfg['base']}/auth/callback"
 
     # --- recording ------------------------------------------------------------------------------------------
@@ -239,10 +239,10 @@ class Run:
 
     def exchange_slt(self, slt):
         """What the commit CLI does: a public-client exchange with client_id=commit and no secret."""
-        status, body, _ = http("POST", f"{self.accounts}/v1/oauth/token",
+        status, body, _ = http("POST", f"{self.accounts}/oauth/token",
                                form={"grant_type": "urn:silicon:params:oauth:grant-type:slt", "slt": slt,
                                      "client_id": "commit"})
-        self.log("accounts", method="POST", path="/v1/oauth/token (slt, public client)", status=status, response=body)
+        self.log("accounts", method="POST", path="/oauth/token (slt, public client)", status=status, response=body)
         self.check("short-lived token exchanged as a public client", status == 200, f"HTTP {status}: {body}")
         self.revoke_later.append(("commit", None, body["refresh_token"]))
         return body
@@ -262,7 +262,7 @@ class Run:
         return secret
 
     def deliveries(self, limit=100):
-        status, body, _ = http("GET", f"{self.accounts}/v1/apps/commit/webhook/deliveries?limit={limit}",
+        status, body, _ = http("GET", f"{self.accounts}/apps/commit/webhook/deliveries?limit={limit}",
                                basic=("commit", self.cfg["app_secret"]))
         if status != 200:
             raise Check(f"reading Commit's webhook deliveries: HTTP {status} {body}")
@@ -284,7 +284,7 @@ class Run:
         raise Check(f"no delivered {event_type} for {account_uuid} within {timeout} s (last seen: {seen})")
 
     def delivery_payload(self, delivery_id):
-        status, body, _ = http("GET", f"{self.accounts}/v1/apps/commit/webhook/deliveries/{delivery_id}",
+        status, body, _ = http("GET", f"{self.accounts}/apps/commit/webhook/deliveries/{delivery_id}",
                                basic=("commit", self.cfg["app_secret"]))
         if status != 200:
             raise Check(f"reading delivery {delivery_id}: HTTP {status} {body}")
@@ -621,8 +621,8 @@ class Run:
         self.say("the custodian changes the Silicon's id")
         new_id = f"si:commit-e2e-s1x-{self.n}"
         since = self.now_iso()
-        self.expect_status("POST /v1/me/silicons/{uuid}/id as the custodian", self.accounts_call(
-            "POST", f"/v1/me/silicons/{s1['uuid']}/id", bearer=c1["access_token"], body={"id": new_id}), 200)
+        self.expect_status("POST /me/silicons/{uuid}/id as the custodian", self.accounts_call(
+            "POST", f"/me/silicons/{s1['uuid']}/id", bearer=c1["access_token"], body={"id": new_id}), 200)
         changed = self.wait_delivery("account.id_changed", s1["uuid"], since)
         shown = self.expect_status("the custodian reads the project", self.api(
             "GET", f"/projects/{project['id']}", token=t_c1), 200)
@@ -635,7 +635,7 @@ class Run:
         self.say("a replayed event id is ignored")
         before = self.delivery_payload(changed["id"])
         self.expect_status("Silicon Accounts replays the delivery", self.accounts_call(
-            "POST", "/v1/apps/commit/webhook/replay", basic=("commit", self.cfg["app_secret"]),
+            "POST", "/apps/commit/webhook/replay", basic=("commit", self.cfg["app_secret"]),
             body={"delivery_ids": [changed["id"]]}), 200)
         replayed = self.poll("the replay was delivered", lambda: (
             lambda d: d if d.get("manual_replays", 0) > before.get("manual_replays", 0)
@@ -656,7 +656,7 @@ class Run:
         since = self.now_iso()
         name = f"Commit E2E Carbon {self.n}"
         self.expect_status("the Carbon renames itself", self.accounts_call(
-            "PATCH", "/v1/me", bearer=c1["access_token"], body={"display_name": name}), 200)
+            "PATCH", "/me", bearer=c1["access_token"], body={"display_name": name}), 200)
         self.wait_delivery("account.updated", c1["uuid"], since)
         me = self.expect_status("the Carbon reads /me", self.api("GET", "/me", token=t_c1), 200)
         self.check("Commit shows the new display name", me["display_name"] == name, me)
@@ -682,9 +682,9 @@ class Run:
         self.expect_error("the other Carbon cannot", self.api("GET", f"/todos/{work['id']}", token=t_c2), 404)
         since = self.now_iso()
         request = self.expect_status("the custodian transfers the Silicon", self.accounts_call(
-            "POST", f"/v1/me/silicons/{s2['uuid']}/transfer", bearer=c1["access_token"], body={"to": c2["id"]}), 201)
+            "POST", f"/me/silicons/{s2['uuid']}/transfer", bearer=c1["access_token"], body={"to": c2["id"]}), 201)
         self.expect_status("the other Carbon accepts", self.accounts_call(
-            "POST", f"/v1/me/custodian-requests/{request['request']['id']}/accept", bearer=c2["access_token"]), 204)
+            "POST", f"/me/custodian-requests/{request['request']['id']}/accept", bearer=c2["access_token"]), 204)
         self.wait_delivery("silicon.custodian_changed", s2["uuid"], since)
         self.expect_status("the new custodian reads the Silicon's todo", self.api(
             "GET", f"/todos/{work['id']}", token=t_c2), 200)
@@ -727,7 +727,7 @@ class Run:
         self.expect_status("before: the Silicon's token works", self.api("GET", "/me", token=t_s2), 200)
         since = self.now_iso()
         rotated = self.expect_status("its custodian rotates the STK", self.accounts_call(
-            "POST", f"/v1/me/silicons/{s2['uuid']}/stk", bearer=c2["access_token"], body={}), 200)
+            "POST", f"/me/silicons/{s2['uuid']}/stk", bearer=c2["access_token"], body={}), 200)
         s2["stk"] = rotated["stk"]
         delivery = self.wait_delivery("membership.signed_out", s2["uuid"], since)
         reason = (self.delivery_payload(delivery["id"]).get("payload", {}).get("data") or {}).get("reason")
@@ -756,7 +756,7 @@ class Run:
             "POST", "/todos", token=t_s3, body={"title": "E2E: S3's own work", "assigned_to": s3["id"]}), 201)
         since = self.now_iso()
         self.expect_status("its custodian deletes the Silicon", self.accounts_call(
-            "DELETE", f"/v1/me/silicons/{s3['uuid']}", bearer=c1["access_token"], body={"confirm": s3["id"]}), 204)
+            "DELETE", f"/me/silicons/{s3['uuid']}", bearer=c1["access_token"], body={"confirm": s3["id"]}), 204)
         self.wait_delivery("account.deleted", s3["uuid"], since)
         self.expect_error("its access token is refused", self.api("GET", "/me", token=t_s3), 401, "account_deleted")
         handed = self.expect_status("the project lives on", self.api("GET", f"/projects/{owned['id']}", token=t_c1),
@@ -769,7 +769,7 @@ class Run:
 
     def issue_proof(self, subject_token, scopes, receiving_app="commit"):
         body = self.expect_status(f"interface issues a User verification proof for {receiving_app} {scopes}",
-                                  self.accounts_call("POST", "/v1/proofs/user-verification",
+                                  self.accounts_call("POST", "/proofs/user-verification",
                                                      basic=("interface", self.interface_secret),
                                                      body={"subject_token": subject_token,
                                                            "receiving_app": receiving_app, "scopes": scopes}), 201)
@@ -805,7 +805,7 @@ class Run:
 
         unused = self.issue_proof(subject, ["commit.todos.list"])
         self.expect_status("interface revokes a proof", self.accounts_call(
-            "POST", "/v1/proofs/revoke", basic=("interface", self.interface_secret),
+            "POST", "/proofs/revoke", basic=("interface", self.interface_secret),
             body={"proof_id": unused["proof_id"]}), 204)
         self.expect_error("the revoked proof", self.api("GET", "/todos", proof=unused["proof_token"]), 401,
                           "proof_invalid")
@@ -813,21 +813,21 @@ class Run:
         self.expect_error("a proof for another receiving app", self.api("GET", "/todos", proof=foreign["proof_token"]),
                           401, "proof_invalid", "proof_wrong_receiver")
         app_proof = self.expect_status("interface issues an App verification proof", self.accounts_call(
-            "POST", "/v1/proofs/app-verification", basic=("interface", self.interface_secret),
+            "POST", "/proofs/app-verification", basic=("interface", self.interface_secret),
             body={"receiving_app": "commit", "scopes": ["commit.todos.list"]}), 201)
         self.expect_error("an App verification proof speaks for no account", self.api(
             "GET", "/todos", proof=app_proof["proof_token"]), 401, "proof_without_account")
         self.expect_error("a proof refresh token sent as a proof", self.api(
             "GET", "/todos", proof=proof["proof_refresh_token"]), 401, "proof_malformed")
         refreshed = self.expect_status("interface refreshes the first proof", self.accounts_call(
-            "POST", "/v1/proofs/refresh", basic=("interface", self.interface_secret),
+            "POST", "/proofs/refresh", basic=("interface", self.interface_secret),
             body={"proof_refresh_token": proof["proof_refresh_token"]}), 200)
         self.expect_status("the refreshed proof token works", self.api(
             "GET", "/todos", proof=refreshed["proof_token"]), 200)
-        self.expect_status("and on the one-release alias /api/v1/obo/todos/list", self.api(
+        self.expect_status("and on the one-release alias /api/obo/todos/list", self.api(
             "GET", "/obo/todos/list", proof=refreshed["proof_token"]), 200)
         self.expect_status("interface revokes the proof Commit has verified", self.accounts_call(
-            "POST", "/v1/proofs/revoke", basic=("interface", self.interface_secret),
+            "POST", "/proofs/revoke", basic=("interface", self.interface_secret),
             body={"proof_id": proof["proof_id"]}), 204)
         self.say("waiting 31 s: Commit caches a proof's verification for at most 30 s")
         time.sleep(31)
@@ -930,13 +930,13 @@ class Run:
     # --- running --------------------------------------------------------------------------------------------
 
     def revoke(self, app_id, secret, token):
-        """POST /v1/oauth/revoke for a refresh token: with the app secret, or as a public client without one."""
+        """POST /oauth/revoke for a refresh token: with the app secret, or as a public client without one."""
         form = {"token": token, "token_type_hint": "refresh_token"}
         if secret:
-            response = http("POST", f"{self.accounts}/v1/oauth/revoke", form=form, basic=(app_id, secret))
+            response = http("POST", f"{self.accounts}/oauth/revoke", form=form, basic=(app_id, secret))
         else:
-            response = http("POST", f"{self.accounts}/v1/oauth/revoke", form={**form, "client_id": app_id})
-        self.log("accounts", method="POST", path=f"/v1/oauth/revoke ({app_id})", status=response[0],
+            response = http("POST", f"{self.accounts}/oauth/revoke", form={**form, "client_id": app_id})
+        self.log("accounts", method="POST", path=f"/oauth/revoke ({app_id})", status=response[0],
                  response=response[1])
         return response
 

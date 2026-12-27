@@ -103,7 +103,7 @@ impl Collaboration {
         let mut url = self.organizations.clone();
         url.path_segments_mut()
             .map_err(|()| AppError::BadGateway)?
-            .extend(["v1", "integrations", app, "me"]);
+            .extend(["integrations", app, "me"]);
         let request = self.http.get(url).bearer_auth(token.expose_secret());
         let question = async move {
             let res = request.send().await.map_err(|_| Failure::Unavailable)?;
@@ -136,7 +136,6 @@ impl Collaboration {
         let mut url = self.contacts.clone();
         url.path_segments_mut()
             .map_err(|()| AppError::BadGateway)?
-            .push("v1")
             .extend(path.iter().copied());
         let mut req = self
             .http

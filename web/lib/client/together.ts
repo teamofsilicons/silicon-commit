@@ -2,7 +2,7 @@
  * Asks for many things in one call. A page shows a name in many places, and each place asks for its own: ids wanted
  * within the same moment go out together, at most 100 in one call.
  *
- *   const person = together<Person>((ids) => api.post("/v1/people/resolve", { ids }));
+ *   const person = together<Person>((ids) => api.post("/people/resolve", { ids }));
  *   const ada = await person("c:ada");
  */
 import { ApiError } from "../errors";

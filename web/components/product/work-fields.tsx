@@ -25,7 +25,7 @@ export function BoardField({
   value: string;
   onChange: (id: string) => void;
 }) {
-  const data = useResource<{ items: Board[] }>("/v1/boards");
+  const data = useResource<{ items: Board[] }>("/boards");
   return (
     <Select
       label="Board"
@@ -51,9 +51,9 @@ export function CategoriesField({
   board: string;
 }) {
   const info = useQuery({
-    queryKey: ["/v1/boards/" + board],
+    queryKey: ["/boards/" + board],
     enabled: !!board,
-    queryFn: ({ signal }) => api.get<Board>("/v1/boards/" + board, { signal }),
+    queryFn: ({ signal }) => api.get<Board>("/boards/" + board, { signal }),
   });
   const selected = value
     .split(",")

@@ -7,7 +7,7 @@ info:
     name: Proprietary
     identifier: LicenseRef-Proprietary
 servers:
-- url: https://backend.commit.teamofsilicons.com/api/v1
+- url: https://backend.commit.teamofsilicons.com/api
 security:
 - bearerAuth: []
 - proofAuth: []

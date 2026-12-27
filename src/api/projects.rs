@@ -27,7 +27,7 @@ use super::{
     mutation_response, required_request_id,
 };
 
-/// `GET /api/v1/projects`.
+/// `GET /api/projects`.
 pub(crate) async fn list(
     State(state): State<AppState>,
     headers: HeaderMap,
@@ -39,7 +39,7 @@ pub(crate) async fn list(
     state.projects.list_projects(&actor, query).await.map(Json)
 }
 
-/// `POST /api/v1/projects`.
+/// `POST /api/projects`.
 pub(crate) async fn create(
     State(state): State<AppState>,
     headers: HeaderMap,
@@ -58,7 +58,7 @@ pub(crate) async fn create(
     mutation_response(&state, mutation, Some(&location))
 }
 
-/// `GET /api/v1/projects/{project_id}`.
+/// `GET /api/projects/{project_id}`.
 pub(crate) async fn get(
     State(state): State<AppState>,
     headers: HeaderMap,
@@ -71,7 +71,7 @@ pub(crate) async fn get(
     state.projects.get_project(&actor, &locator).await.map(Json)
 }
 
-/// `PATCH /api/v1/projects/{project_id}`.
+/// `PATCH /api/projects/{project_id}`.
 pub(crate) async fn update(
     State(state): State<AppState>,
     headers: HeaderMap,
@@ -101,7 +101,7 @@ pub(crate) async fn update(
     mutation_response(&state, mutation, None)
 }
 
-/// `GET /api/v1/projects/{project_id}/diary`.
+/// `GET /api/projects/{project_id}/diary`.
 pub(crate) async fn get_diary(
     State(state): State<AppState>,
     headers: HeaderMap,
@@ -115,7 +115,7 @@ pub(crate) async fn get_diary(
     diary_response(diary)
 }
 
-/// `PUT /api/v1/projects/{project_id}/diary`.
+/// `PUT /api/projects/{project_id}/diary`.
 pub(crate) async fn replace_diary(
     State(state): State<AppState>,
     headers: HeaderMap,
@@ -135,7 +135,7 @@ pub(crate) async fn replace_diary(
     diary_response(diary)
 }
 
-/// `GET /api/v1/projects/{project_id}/tasks`.
+/// `GET /api/projects/{project_id}/tasks`.
 pub(crate) async fn list_tasks(
     State(state): State<AppState>,
     headers: HeaderMap,
@@ -153,7 +153,7 @@ pub(crate) async fn list_tasks(
         .map(Json)
 }
 
-/// `GET /api/v1/projects/{project_id}/entries`.
+/// `GET /api/projects/{project_id}/entries`.
 pub(crate) async fn list_entries(
     State(state): State<AppState>,
     headers: HeaderMap,
@@ -171,7 +171,7 @@ pub(crate) async fn list_entries(
         .map(Json)
 }
 
-/// `POST /api/v1/projects/{project_id}/tasks`.
+/// `POST /api/projects/{project_id}/tasks`.
 pub(crate) async fn create_task(
     State(state): State<AppState>,
     headers: HeaderMap,
@@ -192,7 +192,7 @@ pub(crate) async fn create_task(
     mutation_response(&state, mutation, Some(&location))
 }
 
-/// `PATCH /api/v1/projects/{project_id}/tasks/{task_id}`.
+/// `PATCH /api/projects/{project_id}/tasks/{task_id}`.
 pub(crate) async fn update_task(
     State(state): State<AppState>,
     headers: HeaderMap,
@@ -212,7 +212,7 @@ pub(crate) async fn update_task(
         .map(Json)
 }
 
-/// `POST /api/v1/projects/{project_id}/blockers`.
+/// `POST /api/projects/{project_id}/blockers`.
 pub(crate) async fn create_blocker(
     State(state): State<AppState>,
     headers: HeaderMap,
@@ -232,7 +232,7 @@ pub(crate) async fn create_blocker(
     mutation_response(&state, mutation, None)
 }
 
-/// `POST /api/v1/projects/{project_id}/updates`.
+/// `POST /api/projects/{project_id}/updates`.
 pub(crate) async fn create_update(
     State(state): State<AppState>,
     headers: HeaderMap,
@@ -252,7 +252,7 @@ pub(crate) async fn create_update(
     mutation_response(&state, mutation, None)
 }
 
-/// `POST /api/v1/projects/{project_id}/completion`.
+/// `POST /api/projects/{project_id}/completion`.
 pub(crate) async fn complete(
     State(state): State<AppState>,
     headers: HeaderMap,

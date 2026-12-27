@@ -5,8 +5,8 @@ import sys
 from client import at_stand_in, call, expect
 from stand_in import ACCOUNTS, FAY
 
-PARTS = {"sign-in": "accounts.test/v1/oauth/introspect", "teams": "organizations.test/",
-         "permission for Contacts": "accounts.test/v1/proofs/", "Contacts": "contacts.test/"}
+PARTS = {"sign-in": "accounts.test/oauth/introspect", "teams": "organizations.test/",
+         "permission for Contacts": "accounts.test/proofs/", "Contacts": "contacts.test/"}
 
 
 def at_once(requests):

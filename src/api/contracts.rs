@@ -34,7 +34,7 @@ fn select(headers: &HeaderMap) -> Result<(), &'static str> {
             };
             if !supported {
                 return Err(
-                    "This API serves contract 2 (Silicon Accounts sign-in). Contract 1 has ended; update the client to 0.5 or newer and read /api/v1/contracts.",
+                    "This API serves contract 2 (Silicon Accounts sign-in). Contract 1 has ended; update the client to 0.5 or newer and read /api/contracts.",
                 );
             }
         }
@@ -54,7 +54,7 @@ pub(super) async fn negotiate(
     if state.contract_store && !request.uri().path().ends_with("/contracts") {
         match sqlx::query_scalar::<_,String>("SELECT commit.admit_contract($1,false)").bind(i32::from(CURRENT)).fetch_one(&state.pool).await {
             Ok(value) if value=="active"||value=="deprecated"=>lifecycle=value,
-            Ok(_)=>return (StatusCode::GONE,Json(json!({"error":{"code":"contract_sunset","message":"This contract has retired. Read /api/v1/contracts for a supported version."}}))).into_response(),
+            Ok(_)=>return (StatusCode::GONE,Json(json!({"error":{"code":"contract_sunset","message":"This contract has retired. Read /api/contracts for a supported version."}}))).into_response(),
             Err(error)=>return crate::error::AppError::from(error).into_response(),
         }
     }

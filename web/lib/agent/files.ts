@@ -71,8 +71,8 @@ export function llmsTxt(origin: string, api: string): string {
     "",
     `- [Docs](${links.docs})`,
     `- [${name} in the Silicon Apps store](${links.store})`,
-    `- [Interface API guide](${api}/v1/interface)`,
-    `- [OpenAPI contract](${api}/v1/openapi.yaml)`,
+    `- [Interface API guide](${api}/interface)`,
+    `- [OpenAPI contract](${api}/openapi.yaml)`,
     `- [Home page](${origin}/)`,
     "",
   ].join("\n");

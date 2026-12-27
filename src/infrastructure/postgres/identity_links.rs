@@ -873,7 +873,7 @@ async fn public_project_gaps(connection: &mut PgConnection) -> anyhow::Result<Ve
                 "uid": uid,
                 "owner": { "uuid": owner_uuid, "id": owner_id },
                 "former_readers_without_access": readers,
-                "how_to_share": "Add them as members (silicon_ids/carbon_ids) with PATCH /api/v1/projects/{id}, or leave them out.",
+                "how_to_share": "Add them as members (silicon_ids/carbon_ids) with PATCH /api/projects/{id}, or leave them out.",
             })
         })
         .collect())

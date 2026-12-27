@@ -114,11 +114,11 @@ pub fn accounts_name(backend: &str) -> &str {
     }
 }
 
-/// Compares API URLs given as an origin or `…/api/v1`.
+/// Compares API URLs given as an origin or `…/api`.
 pub fn same_api(a: &str, b: &str) -> bool {
     let norm = |v: &str| {
         let v = endpoints::plain(v);
-        v.strip_suffix("/api/v1").unwrap_or(v).to_ascii_lowercase()
+        v.strip_suffix("/api").unwrap_or(v).to_ascii_lowercase()
     };
     norm(a) == norm(b)
 }
@@ -822,11 +822,11 @@ mod tests {
     fn api_urls_compare_by_origin_with_or_without_the_api_path() {
         assert!(same_api(
             "https://Backend.commit.teamofsilicons.com",
-            "https://backend.commit.teamofsilicons.com/api/v1/"
+            "https://backend.commit.teamofsilicons.com/api/"
         ));
         assert!(same_api(
             "http://127.0.0.1:4141/",
-            "http://127.0.0.1:4141/api/v1"
+            "http://127.0.0.1:4141/api"
         ));
         assert!(!same_api("http://127.0.0.1:4141", "http://127.0.0.1:4142"));
         assert_eq!(

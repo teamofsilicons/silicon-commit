@@ -2,7 +2,7 @@
 //!
 //! Two parts:
 //!
-//! * [`Client`]: the Commit HTTP API (`/api/v1`): todos, notes, notification rules,
+//! * [`Client`]: the Commit HTTP API (`/api`): todos, notes, notification rules,
 //!   projects, diaries, tasks, versions, email settings, bug reports, the Silicon
 //!   allow-list. Authenticate with a Silicon Accounts access token issued to Commit
 //!   ([`Client::with_bearer`]), or, from another app acting for an account, with a User
@@ -141,7 +141,7 @@ pub fn is_loopback(url: &Url) -> bool {
 }
 
 impl Client {
-    /// Accepts the API origin, or the origin followed by `/api/v1` or `/api/v1/`.
+    /// Accepts the API origin, or the origin followed by `/api` or `/api/`.
     /// Plain `http://` is accepted only for this machine (`localhost`, `127.0.0.1`, `::1`).
     pub fn new(base_url: &str) -> Result<Self, Error> {
         let invalid = |reason| Error::InvalidUrl {
@@ -170,10 +170,10 @@ impl Client {
         if base.query().is_some() || base.fragment().is_some() {
             return Err(invalid("it must not have a query string or fragment"));
         }
-        if !matches!(base.path(), "" | "/" | "/api/v1" | "/api/v1/") {
-            return Err(invalid("use the origin, or the origin followed by /api/v1"));
+        if !matches!(base.path(), "" | "/" | "/api" | "/api/") {
+            return Err(invalid("use the origin, or the origin followed by /api"));
         }
-        base.set_path("/api/v1/");
+        base.set_path("/api/");
         let http = HttpClient::builder()
             .redirect(reqwest::redirect::Policy::none())
             .connect_timeout(Duration::from_secs(5))
@@ -251,7 +251,7 @@ impl Client {
         self
     }
 
-    /// The `/api/v1/` base every request goes to.
+    /// The `/api/` base every request goes to.
     pub fn base_url(&self) -> &Url {
         &self.base
     }
@@ -276,31 +276,31 @@ impl Client {
             .await
     }
 
-    /// `GET /api/v1/version` (public): build metadata. Sends no credentials.
+    /// `GET /api/version` (public): build metadata. Sends no credentials.
     pub async fn version(&self) -> Result<Value, Error> {
         self.execute(Method::GET, &["version"], None, &[], Scope::Public)
             .await
     }
 
-    /// `GET /api/v1/contracts`: the live compatibility matrix.
+    /// `GET /api/contracts`: the live compatibility matrix.
     pub async fn contracts(&self) -> Result<Value, Error> {
         self.get(&["contracts"], &[]).await
     }
 
-    /// `GET /api/v1/accounts` (public): how to sign in to Commit (app id, Silicon Accounts
+    /// `GET /api/accounts` (public): how to sign in to Commit (app id, Silicon Accounts
     /// URLs, the scopes Commit honours). Sends no credentials.
     pub async fn accounts(&self) -> Result<Value, Error> {
         self.execute(Method::GET, &["accounts"], None, &[], Scope::Public)
             .await
     }
 
-    /// `GET /api/v1/me`: the caller as Commit sees it (uuid, id, kind, name, photo, shared
+    /// `GET /api/me`: the caller as Commit sees it (uuid, id, kind, name, photo, shared
     /// email, custodian or Silicons, and `via_app` for proofs).
     pub async fn me(&self) -> Result<Value, Error> {
         self.get(&["me"], &[]).await
     }
 
-    /// `GET /api/v1/silicons/{silicon}/allowed-accounts`: the accounts a Silicon accepts todos
+    /// `GET /api/silicons/{silicon}/allowed-accounts`: the accounts a Silicon accepts todos
     /// and project invitations from besides its custodian and the custodian's other Silicons
     /// (read by the Silicon or its custodian).
     pub async fn silicon_allowlist(&self, silicon: &str) -> Result<Value, Error> {
@@ -308,7 +308,7 @@ impl Client {
             .await
     }
 
-    /// `PUT /api/v1/silicons/{silicon}/allowed-accounts/{account}`: lets `account` reach
+    /// `PUT /api/silicons/{silicon}/allowed-accounts/{account}`: lets `account` reach
     /// the Silicon.
     pub async fn allow_account(&self, silicon: &str, account: &str) -> Result<Value, Error> {
         self.execute(
@@ -321,7 +321,7 @@ impl Client {
         .await
     }
 
-    /// `DELETE /api/v1/silicons/{silicon}/allowed-accounts/{account}`.
+    /// `DELETE /api/silicons/{silicon}/allowed-accounts/{account}`.
     pub async fn disallow_account(&self, silicon: &str, account: &str) -> Result<Value, Error> {
         self.execute(
             Method::DELETE,
@@ -333,17 +333,17 @@ impl Client {
         .await
     }
 
-    /// `GET /api/v1/email-settings`: the caller's email delivery preferences.
+    /// `GET /api/email-settings`: the caller's email delivery preferences.
     pub async fn email_settings(&self) -> Result<Value, Error> {
         self.get(&["email-settings"], &[]).await
     }
 
-    /// `PUT /api/v1/email-settings`: replaces the address and the subscribed events.
+    /// `PUT /api/email-settings`: replaces the address and the subscribed events.
     pub async fn set_email_settings(&self, body: &Value) -> Result<Value, Error> {
         self.write(Method::PUT, &["email-settings"], body).await
     }
 
-    /// `POST /api/v1/reports`: a bug report for Commit's maintainers (keep the mutation
+    /// `POST /api/reports`: a bug report for Commit's maintainers (keep the mutation
     /// across retries).
     pub async fn report(&self, body: &Value) -> Result<Value, Error> {
         self.write(Method::POST, &["reports"], body).await
@@ -352,20 +352,20 @@ impl Client {
 
 /// Todos, notes and notification rules.
 impl Client {
-    /// `GET /api/v1/todos` (`view`, `status`, `assigned_to`, `assigned_by`, `created_from`,
+    /// `GET /api/todos` (`view`, `status`, `assigned_to`, `assigned_by`, `created_from`,
     /// `created_to`, `limit`, `cursor`).
     pub async fn list_todos(&self, query: &[(&str, &str)]) -> Result<Value, Error> {
         self.get(&["todos"], query).await
     }
-    /// `GET /api/v1/todos/{todo_id}`.
+    /// `GET /api/todos/{todo_id}`.
     pub async fn get_todo(&self, todo_id: &str) -> Result<Value, Error> {
         self.get(&["todos", todo_id], &[]).await
     }
-    /// `POST /api/v1/todos`.
+    /// `POST /api/todos`.
     pub async fn create_todo<T: Serialize + ?Sized>(&self, body: &T) -> Result<Value, Error> {
         self.write(Method::POST, &["todos"], body).await
     }
-    /// `PATCH /api/v1/todos/{todo_id}`.
+    /// `PATCH /api/todos/{todo_id}`.
     pub async fn update_todo<T: Serialize + ?Sized>(
         &self,
         todo_id: &str,
@@ -373,16 +373,16 @@ impl Client {
     ) -> Result<Value, Error> {
         self.write(Method::PATCH, &["todos", todo_id], body).await
     }
-    /// `DELETE /api/v1/todos/{todo_id}`.
+    /// `DELETE /api/todos/{todo_id}`.
     pub async fn delete_todo(&self, todo_id: &str) -> Result<Value, Error> {
         self.execute(Method::DELETE, &["todos", todo_id], None, &[], Scope::Api)
             .await
     }
-    /// `GET /api/v1/todos/{todo_id}/notes`.
+    /// `GET /api/todos/{todo_id}/notes`.
     pub async fn list_notes(&self, todo_id: &str, query: &[(&str, &str)]) -> Result<Value, Error> {
         self.get(&["todos", todo_id, "notes"], query).await
     }
-    /// `POST /api/v1/todos/{todo_id}/notes`.
+    /// `POST /api/todos/{todo_id}/notes`.
     pub async fn add_note<T: Serialize + ?Sized>(
         &self,
         todo_id: &str,
@@ -391,12 +391,12 @@ impl Client {
         self.write(Method::POST, &["todos", todo_id, "notes"], body)
             .await
     }
-    /// `GET /api/v1/todos/{todo_id}/notification-subscription`.
+    /// `GET /api/todos/{todo_id}/notification-subscription`.
     pub async fn todo_subscription(&self, todo_id: &str) -> Result<Value, Error> {
         self.get(&["todos", todo_id, "notification-subscription"], &[])
             .await
     }
-    /// `PUT /api/v1/todos/{todo_id}/notification-subscription`.
+    /// `PUT /api/todos/{todo_id}/notification-subscription`.
     pub async fn replace_todo_subscription<T: Serialize + ?Sized>(
         &self,
         todo_id: &str,
@@ -409,17 +409,17 @@ impl Client {
         )
         .await
     }
-    /// `GET /api/v1/notification-settings`: the caller's Silicon webhook settings.
+    /// `GET /api/notification-settings`: the caller's Silicon webhook settings.
     pub async fn notification_settings(&self) -> Result<Value, Error> {
         self.get(&["notification-settings"], &[]).await
     }
-    /// `GET /api/v1/notification-settings?silicon=si:…`: a Silicon's settings, read by the
+    /// `GET /api/notification-settings?silicon=si:…`: a Silicon's settings, read by the
     /// Silicon or its custodian.
     pub async fn notification_settings_of(&self, silicon: &str) -> Result<Value, Error> {
         self.get(&["notification-settings"], &[("silicon", silicon)])
             .await
     }
-    /// `PUT /api/v1/notification-settings`.
+    /// `PUT /api/notification-settings`.
     pub async fn update_notification_settings<T: Serialize + ?Sized>(
         &self,
         body: &T,
@@ -427,7 +427,7 @@ impl Client {
         self.write(Method::PUT, &["notification-settings"], body)
             .await
     }
-    /// `PUT /api/v1/notification-settings?silicon=si:…`: replaces a Silicon's settings as
+    /// `PUT /api/notification-settings?silicon=si:…`: replaces a Silicon's settings as
     /// the Silicon or its custodian.
     pub async fn update_notification_settings_of<T: Serialize + ?Sized>(
         &self,
@@ -448,19 +448,19 @@ impl Client {
 
 /// Projects, diaries, tasks, entries and versions.
 impl Client {
-    /// `GET /api/v1/projects` (`status`, `silicon_id`, `limit`, `cursor`).
+    /// `GET /api/projects` (`status`, `silicon_id`, `limit`, `cursor`).
     pub async fn list_projects(&self, query: &[(&str, &str)]) -> Result<Value, Error> {
         self.get(&["projects"], query).await
     }
-    /// `GET /api/v1/projects/{project_id}` (id or UID).
+    /// `GET /api/projects/{project_id}` (id or UID).
     pub async fn get_project(&self, project_id: &str) -> Result<Value, Error> {
         self.get(&["projects", project_id], &[]).await
     }
-    /// `POST /api/v1/projects`.
+    /// `POST /api/projects`.
     pub async fn create_project<T: Serialize + ?Sized>(&self, body: &T) -> Result<Value, Error> {
         self.write(Method::POST, &["projects"], body).await
     }
-    /// `PATCH /api/v1/projects/{project_id}`.
+    /// `PATCH /api/projects/{project_id}`.
     pub async fn update_project<T: Serialize + ?Sized>(
         &self,
         project_id: &str,
@@ -469,11 +469,11 @@ impl Client {
         self.write(Method::PATCH, &["projects", project_id], body)
             .await
     }
-    /// `GET /api/v1/projects/{project_id}/diary`.
+    /// `GET /api/projects/{project_id}/diary`.
     pub async fn project_diary(&self, project_id: &str) -> Result<Value, Error> {
         self.get(&["projects", project_id, "diary"], &[]).await
     }
-    /// `PUT /api/v1/projects/{project_id}/diary` (send `If-Match`).
+    /// `PUT /api/projects/{project_id}/diary` (send `If-Match`).
     pub async fn replace_project_diary<T: Serialize + ?Sized>(
         &self,
         project_id: &str,
@@ -482,7 +482,7 @@ impl Client {
         self.write(Method::PUT, &["projects", project_id, "diary"], body)
             .await
     }
-    /// `GET /api/v1/projects/{project_id}/tasks`.
+    /// `GET /api/projects/{project_id}/tasks`.
     pub async fn project_tasks(
         &self,
         project_id: &str,
@@ -490,7 +490,7 @@ impl Client {
     ) -> Result<Value, Error> {
         self.get(&["projects", project_id, "tasks"], query).await
     }
-    /// `GET /api/v1/projects/{project_id}/entries`: blockers, updates and completion.
+    /// `GET /api/projects/{project_id}/entries`: blockers, updates and completion.
     pub async fn project_entries(
         &self,
         project_id: &str,
@@ -498,7 +498,7 @@ impl Client {
     ) -> Result<Value, Error> {
         self.get(&["projects", project_id, "entries"], query).await
     }
-    /// `POST /api/v1/projects/{project_id}/tasks`.
+    /// `POST /api/projects/{project_id}/tasks`.
     pub async fn create_project_task<T: Serialize + ?Sized>(
         &self,
         project_id: &str,
@@ -507,7 +507,7 @@ impl Client {
         self.write(Method::POST, &["projects", project_id, "tasks"], body)
             .await
     }
-    /// `PATCH /api/v1/projects/{project_id}/tasks/{task_id}`.
+    /// `PATCH /api/projects/{project_id}/tasks/{task_id}`.
     pub async fn update_project_task<T: Serialize + ?Sized>(
         &self,
         project_id: &str,
@@ -521,7 +521,7 @@ impl Client {
         )
         .await
     }
-    /// `POST /api/v1/projects/{project}/tasks/{task}/claim`: takes an unassigned task atomically.
+    /// `POST /api/projects/{project}/tasks/{task}/claim`: takes an unassigned task atomically.
     pub async fn claim_project_task(&self, project: &str, task: &str) -> Result<Value, Error> {
         self.write(
             Method::POST,
@@ -530,7 +530,7 @@ impl Client {
         )
         .await
     }
-    /// `DELETE /api/v1/projects/{project}/tasks/{task}`: removes a task subtree and its linked todos.
+    /// `DELETE /api/projects/{project}/tasks/{task}`: removes a task subtree and its linked todos.
     pub async fn delete_project_task(&self, project: &str, task: &str) -> Result<Value, Error> {
         self.execute(
             Method::DELETE,
@@ -541,7 +541,7 @@ impl Client {
         )
         .await
     }
-    /// `POST /api/v1/projects/{project_id}/blockers`.
+    /// `POST /api/projects/{project_id}/blockers`.
     pub async fn create_project_blocker<T: Serialize + ?Sized>(
         &self,
         project_id: &str,
@@ -550,7 +550,7 @@ impl Client {
         self.write(Method::POST, &["projects", project_id, "blockers"], body)
             .await
     }
-    /// `POST /api/v1/projects/{project_id}/updates`.
+    /// `POST /api/projects/{project_id}/updates`.
     pub async fn create_project_update<T: Serialize + ?Sized>(
         &self,
         project_id: &str,
@@ -559,7 +559,7 @@ impl Client {
         self.write(Method::POST, &["projects", project_id, "updates"], body)
             .await
     }
-    /// `POST /api/v1/projects/{project_id}/completion`.
+    /// `POST /api/projects/{project_id}/completion`.
     pub async fn complete_project<T: Serialize + ?Sized>(
         &self,
         project_id: &str,
@@ -568,7 +568,7 @@ impl Client {
         self.write(Method::POST, &["projects", project_id, "completion"], body)
             .await
     }
-    /// `GET /api/v1/projects/{project}/versions` (`before`, `limit`): newest first.
+    /// `GET /api/projects/{project}/versions` (`before`, `limit`): newest first.
     pub async fn project_versions(
         &self,
         project: &str,
@@ -576,7 +576,7 @@ impl Client {
     ) -> Result<Value, Error> {
         self.get(&["projects", project, "versions"], query).await
     }
-    /// `GET /api/v1/projects/{project}/versions/{version}`: one retained snapshot.
+    /// `GET /api/projects/{project}/versions/{version}`: one retained snapshot.
     pub async fn project_version(&self, project: &str, version: i64) -> Result<Value, Error> {
         self.get(
             &["projects", project, "versions", &version.to_string()],
@@ -589,9 +589,9 @@ impl Client {
 /// Where a path lives and which credentials it gets.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Scope {
-    /// `/api/v1/…` with the configured credential.
+    /// `/api/…` with the configured credential.
     Api,
-    /// `/api/v1/…` without credentials.
+    /// `/api/…` without credentials.
     Public,
     /// `/…` at the origin (health checks), without credentials.
     Root,

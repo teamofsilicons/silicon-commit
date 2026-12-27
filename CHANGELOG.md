@@ -6,7 +6,7 @@ Changes to the Commit service, the `commit` CLI and the `silicon-commit-client` 
 
 - Who gets bug reports by email is a setting of the API, `COMMIT_REPORT_RECIPIENTS`, no longer part of the program.
   **For whoever runs Commit: set it before this update.** Without it reports are saved but not emailed: the log says so,
-  and the answer of `POST /api/v1/reports` has `queued: false`.
+  and the answer of `POST /api/reports` has `queued: false`.
 
 ## 0.7.0
 

@@ -293,7 +293,7 @@ impl Person {
                         .unwrap_or(&self.pfp_url)
                         .to_owned()
                 },
-                |id| format!("/api/v1/contacts/photos/{id}"),
+                |id| format!("/api/contacts/photos/{id}"),
             );
         self.trust = contact["trust"]
             .as_i64()

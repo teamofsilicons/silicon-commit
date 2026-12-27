@@ -12,9 +12,9 @@
   2. with --build, builds commit-api, commit-worker, commit-migrate and the commit CLI;
   3. creates the database (with --fresh: drops it first) and applies Commit's migrations;
   4. points Commit's webhook at Silicon Accounts to http://127.0.0.1:<base+1>/webhook/ with Commit's own app
-     credentials (PUT /v1/apps/commit/webhook), remembering the URL it replaced so `down` can put it back;
+     credentials (PUT /apps/commit/webhook), remembering the URL it replaced so `down` can put it back;
   5. starts commit-api on 127.0.0.1:<base+1> and commit-worker, logs in <dir>/logs, pids in <dir>/pids;
-  6. proves a test delivery (POST /v1/apps/commit/webhook/test) reaches the API and verifies; a stale signing
+  6. proves a test delivery (POST /apps/commit/webhook/test) reaches the API and verifies; a stale signing
      secret is rotated (POST …/webhook/rotate-secret) and the API restarted with the new one.
 The webhook's signing secret is kept in <dir>/webhook-secret (mode 0600, never in git) and reaches the service only
 through its environment.
@@ -315,7 +315,7 @@ def wait_ready(cfg, timeout=60):
 
 def app_call(cfg, method, path, body=None):
     headers = {"Idempotency-Key": f"commit-dev-{uuid.uuid4()}"} if method != "GET" else {}
-    return http(method, f"{cfg['accounts_api_url']}/v1/apps/{APP_ID}{path}", body=body,
+    return http(method, f"{cfg['accounts_api_url']}/apps/{APP_ID}{path}", body=body,
                 basic=(APP_ID, cfg["app_secret"]), headers=headers)
 
 
