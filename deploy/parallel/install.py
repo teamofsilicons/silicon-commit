@@ -55,7 +55,7 @@ def make_settings(secret):
         base = {'COMMIT_ENVIRONMENT': 'production', 'COMMIT_DATABASE_MAX_CONNECTIONS': '4',
                 'COMMIT_DATABASE_MIN_CONNECTIONS': '0', 'COMMIT_LOG': 'silicon_commit=info'}
         api = {**base, **accounts, 'COMMIT_BIND_ADDR': '127.0.0.1:8081',
-               'COMMIT_PUBLIC_BASE_URL': 'https://backend.commit.teamofsilicons.com/api/',
+               'COMMIT_PUBLIC_BASE_URL': 'https://backend.commit.teamofsilicons.com/api/v1/',
                'COMMIT_DATABASE_URL': dburl('commit_accounts_api')}
         worker = {**base, 'ACCOUNTS_URL': accounts['ACCOUNTS_URL'],
                   'COMMIT_DATABASE_URL': dburl('commit_accounts_worker'),
@@ -74,7 +74,7 @@ def make_settings(secret):
         migrator = dict(api)
     else:
         api = {**accounts, **shared, 'DM_ENVIRONMENT': 'production',
-               'DM_BIND_ADDR': '0.0.0.0:8081', 'DM_PUBLIC_BASE_URL': 'https://backend.dm.teamofsilicons.com/api/',
+               'DM_BIND_ADDR': '0.0.0.0:8081', 'DM_PUBLIC_BASE_URL': 'https://backend.dm.teamofsilicons.com/api/v1/',
                'DM_DATABASE_URL': dburl('dm_accounts_runtime'), 'DM_DATABASE_MAX_CONNECTIONS': '4',
                'DM_DATABASE_MIN_CONNECTIONS': '0', 'DM_DATA_KEY': secret['data_key'],
                'DM_TELEMETRY_ENABLED': 'false', 'DM_LOG_FILTER': 'silicon_dm=info',

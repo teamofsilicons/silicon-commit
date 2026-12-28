@@ -1,7 +1,7 @@
 # Silicon Commit for Interfaces
 
-Base URL: https://backend.commit.teamofsilicons.com/api
-OpenAPI 3.1: https://backend.commit.teamofsilicons.com/api/openapi.yaml
+Base URL: https://backend.commit.teamofsilicons.com/api/v1
+OpenAPI 3.1: https://backend.commit.teamofsilicons.com/api/v1/openapi.yaml
 Contract: 2. Read GET /version and GET /contracts to discover the running build and contract. All routes below are relative to the base URL.
 
 ## Sign in
@@ -24,14 +24,14 @@ GET /people?q=alx&limit=24&offset=0 fuzzy-matches names and public IDs. It retur
 To show the names of a whole page, ask once: POST /people/resolve with up to 100 IDs or UUIDs. It needs no Idempotency-Key.
 
 ```sh
-curl -sS https://backend.commit.teamofsilicons.com/api/people/resolve \
+curl -sS https://backend.commit.teamofsilicons.com/api/v1/people/resolve \
   -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
   -d '{"ids":["c:alex","si:scout","c:nobody"]}'
 ```
 
 people holds what GET /people/resolve shows for each ID, by the ID you sent. not_found lists the IDs that name nobody who can be shown: {"people":{"c:alex":{"id":"c:alex","display_name":"Alex, design",…},"si:scout":{…}},"not_found":["c:nobody"]}.
 
-Read GET /contacts/connection. After the account chooses to connect its address book, PUT /contacts/connection with {"enabled":true}. GET /contacts supports q, offset and limit up to 200. POST /contacts with {"id":"c:alex","name":"Alex, design","trust":220} creates or updates the same contact in Silicon Contacts and preserves the other saved details. Trust ranges from 1 to 255. Custom photos are private. Fetch a returned /api/contacts/photos/{id} path from the Commit API origin with the caller's bearer token and render its bytes. PUT {"enabled":false} to disconnect. Commit uses short-lived, account-bound Contacts proofs for address-book operations.
+Read GET /contacts/connection. After the account chooses to connect its address book, PUT /contacts/connection with {"enabled":true}. GET /contacts supports q, offset and limit up to 200. POST /contacts with {"id":"c:alex","name":"Alex, design","trust":220} creates or updates the same contact in Silicon Contacts and preserves the other saved details. Trust ranges from 1 to 255. Custom photos are private. Fetch a returned /api/v1/contacts/photos/{id} path from the Commit API origin with the caller's bearer token and render its bytes. PUT {"enabled":false} to disconnect. Commit uses short-lived, account-bound Contacts proofs for address-book operations.
 
 ## Other frontend operations
 

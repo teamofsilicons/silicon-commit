@@ -110,5 +110,5 @@ test("a new sign-in remembers its Silicon Accounts, and is exchanged at the back
   const result = await exchangeCode("code", "verifier", {});
   assert.ok(result.ok);
   assert.equal(result.session.ab, OWN);
-  assert.deepEqual(mock.calls.map(call => call.url), [`${OWN}/oauth/token`]);
+  assert.deepEqual(mock.calls.map(call => call.url), [`${OWN}/v1/oauth/token`]);
 });

@@ -86,7 +86,7 @@ impl Account {
         )
     }
 
-    /// `GET /accounts/{uuid}` and `/accounts/by-id/{id}`.
+    /// `GET /v1/accounts/{uuid}` and `/v1/accounts/by-id/{id}`.
     fn summary(&self) -> Value {
         json!({
             "uuid": self.uuid, "kind": self.kind, "id": self.id, "display_name": self.id,
@@ -94,7 +94,7 @@ impl Account {
         })
     }
 
-    /// `GET /userinfo` (the account as Commit may see it).
+    /// `GET /v1/userinfo` (the account as Commit may see it).
     fn app_view(&self) -> Value {
         let mut view = json!({
             "uuid": self.uuid, "membership_id": format!("commit:{}", self.uuid), "kind": self.kind,
@@ -157,7 +157,7 @@ impl Accounts {
             .and(path("/.well-known/openid-configuration"))
             .respond_with(ResponseTemplate::new(200).set_body_json(json!({
                 "issuer": ISSUER, "authorization_endpoint": format!("{ISSUER}/authorize"),
-                "token_endpoint": format!("{}/oauth/token", server.uri()),
+                "token_endpoint": format!("{}/v1/oauth/token", server.uri()),
                 "jwks_uri": format!("{}/.well-known/jwks.json", server.uri()),
             })))
             .mount(&server)
@@ -171,13 +171,13 @@ impl Accounts {
             .await;
         for account in accounts {
             Mock::given(method("GET"))
-                .and(path(format!("/accounts/{}", account.uuid)))
+                .and(path(format!("/v1/accounts/{}", account.uuid)))
                 .and(header("authorization", basic()))
                 .respond_with(ResponseTemplate::new(200).set_body_json(account.summary()))
                 .mount(&server)
                 .await;
             Mock::given(method("GET"))
-                .and(path(format!("/accounts/by-id/{}", account.id)))
+                .and(path(format!("/v1/accounts/by-id/{}", account.id)))
                 .and(header("authorization", basic()))
                 .respond_with(ResponseTemplate::new(200).set_body_json(account.summary()))
                 .mount(&server)
@@ -185,7 +185,7 @@ impl Accounts {
         }
         // Locally signed fixtures represent active Commit access tokens unless the test overrides the live response.
         Mock::given(method("POST"))
-            .and(path("/oauth/introspect"))
+            .and(path("/v1/oauth/introspect"))
             .and(header("authorization", basic()))
             .respond_with(ResponseTemplate::new(200).set_body_json(
                 json!({"active":true,"client_id":"commit","token_type":"access_token"}),
@@ -195,7 +195,7 @@ impl Accounts {
             .await;
         // Unknown accounts.
         Mock::given(method("GET"))
-            .and(wiremock::matchers::path_regex("^/accounts/.*"))
+            .and(wiremock::matchers::path_regex("^/v1/accounts/.*"))
             .respond_with(ResponseTemplate::new(404).set_body_json(json!({
                 "error": {"code": "account_not_found", "message": "No account has this id."}
             })))
@@ -215,10 +215,10 @@ impl Accounts {
         mint(&self.key, "k1", &claims)
     }
 
-    /// `GET /userinfo` answers for this token with the account (and its shared email).
+    /// `GET /v1/userinfo` answers for this token with the account (and its shared email).
     async fn userinfo(&self, token: &str, account: &Account) {
         Mock::given(method("GET"))
-            .and(path("/userinfo"))
+            .and(path("/v1/userinfo"))
             .and(header("authorization", format!("Bearer {token}")))
             .respond_with(ResponseTemplate::new(200).set_body_json(account.app_view()))
             .with_priority(1)
@@ -226,10 +226,10 @@ impl Accounts {
             .await;
     }
 
-    /// `POST /oauth/introspect` says whether this token is active.
+    /// `POST /v1/oauth/introspect` says whether this token is active.
     async fn introspection(&self, token: &str, active: bool) {
         Mock::given(method("POST"))
-            .and(path("/oauth/introspect"))
+            .and(path("/v1/oauth/introspect"))
             .and(header("authorization", basic()))
             .and(body_string_contains(token))
             .respond_with(ResponseTemplate::new(200).set_body_json(
@@ -239,10 +239,10 @@ impl Accounts {
             .await;
     }
 
-    /// `POST /proofs/verify` answers `answer` for this proof token, at most `calls` times.
+    /// `POST /v1/proofs/verify` answers `answer` for this proof token, at most `calls` times.
     async fn proof(&self, token: &str, answer: Value, calls: u64) {
         Mock::given(method("POST"))
-            .and(path("/proofs/verify"))
+            .and(path("/v1/proofs/verify"))
             .and(header("authorization", basic()))
             .and(body_string_contains(token))
             .respond_with(ResponseTemplate::new(200).set_body_json(answer))
@@ -344,7 +344,7 @@ fn router_with_recipients(
             TOMBSTONE_RETENTION,
             AUDIT_RETENTION,
         )),
-        "http://127.0.0.1:4141/api".parse()?,
+        "http://127.0.0.1:4141/api/v1".parse()?,
     )
     .with_webhook_secret(settings.webhook_secret.clone())
     .with_report_recipients(report_recipients)
@@ -356,7 +356,7 @@ fn router_with_recipients(
     };
     let server = ServerSettings {
         bind_addr: "127.0.0.1:0".parse()?,
-        public_base_url: "http://127.0.0.1:4141/api".parse()?,
+        public_base_url: "http://127.0.0.1:4141/api/v1".parse()?,
         cors_allowed_origins: vec![],
         // Longer than all the slow answers of a stand-in together.
         request_timeout: Duration::from_secs(30),
@@ -472,7 +472,7 @@ async fn access_tokens_are_verified_locally_and_refused_precisely() -> anyhow::R
     let me = call(
         &app,
         Method::GET,
-        "/api/me",
+        "/api/v1/me",
         Some(&bearer(&token)),
         None,
         &[],
@@ -487,7 +487,7 @@ async fn access_tokens_are_verified_locally_and_refused_precisely() -> anyhow::R
             .is_some_and(|value| value == "2")
     );
 
-    let unsigned = call(&app, Method::GET, "/api/me", None, None, &[]).await?;
+    let unsigned = call(&app, Method::GET, "/api/v1/me", None, None, &[]).await?;
     ensure!(unsigned.status == StatusCode::UNAUTHORIZED && unsigned.code() == "unauthenticated");
     let tampered = {
         let mut parts = token.split('.').map(str::to_owned).collect::<Vec<_>>();
@@ -517,7 +517,7 @@ async fn access_tokens_are_verified_locally_and_refused_precisely() -> anyhow::R
         let reply = call(
             &app,
             Method::GET,
-            "/api/me",
+            "/api/v1/me",
             Some(&bearer(&credential)),
             None,
             &[],
@@ -536,7 +536,7 @@ async fn access_tokens_are_verified_locally_and_refused_precisely() -> anyhow::R
     let retired = call(
         &app,
         Method::GET,
-        "/api/me",
+        "/api/v1/me",
         Some(&bearer(&token)),
         None,
         &[("x-org-id", "tos")],
@@ -546,7 +546,7 @@ async fn access_tokens_are_verified_locally_and_refused_precisely() -> anyhow::R
     let old_contract = call(
         &app,
         Method::GET,
-        "/api/me",
+        "/api/v1/me",
         Some(&bearer(&token)),
         None,
         &[("x-commit-api-version", "1")],
@@ -559,7 +559,7 @@ async fn access_tokens_are_verified_locally_and_refused_precisely() -> anyhow::R
     let basic = call(
         &app,
         Method::GET,
-        "/api/me",
+        "/api/v1/me",
         Some("Basic YTpi"),
         None,
         &[],
@@ -568,7 +568,7 @@ async fn access_tokens_are_verified_locally_and_refused_precisely() -> anyhow::R
     ensure!(basic.code() == "unsupported_authorization_scheme");
 
     // Public sign-in metadata needs no credential.
-    let metadata = call(&app, Method::GET, "/api/accounts", None, None, &[]).await?;
+    let metadata = call(&app, Method::GET, "/api/v1/accounts", None, None, &[]).await?;
     ensure!(metadata.status == StatusCode::OK);
     ensure!(metadata.body["app_id"] == "commit" && metadata.body["accounts_url"] == ISSUER);
     Ok(())
@@ -619,7 +619,7 @@ async fn tampered_and_expired_access_tokens_never_sign_in() -> anyhow::Result<()
         let reply = call(
             &app,
             Method::GET,
-            "/api/me",
+            "/api/v1/me",
             Some(&bearer(accepted)),
             None,
             &[],
@@ -709,7 +709,7 @@ async fn tampered_and_expired_access_tokens_never_sign_in() -> anyhow::Result<()
         let reply = call(
             &app,
             Method::GET,
-            "/api/me",
+            "/api/v1/me",
             Some(&bearer(&credential)),
             None,
             &[],
@@ -743,7 +743,7 @@ async fn accounts_webhooks_are_verified_deduplicated_and_end_sessions() -> anyho
     let first = call(
         &app,
         Method::GET,
-        "/api/me",
+        "/api/v1/me",
         Some(&bearer(&early)),
         None,
         &[],
@@ -777,7 +777,7 @@ async fn accounts_webhooks_are_verified_deduplicated_and_end_sessions() -> anyho
     let me = call(
         &app,
         Method::GET,
-        "/api/me",
+        "/api/v1/me",
         Some(&bearer(&early)),
         None,
         &[],
@@ -810,7 +810,7 @@ async fn accounts_webhooks_are_verified_deduplicated_and_end_sessions() -> anyho
     let refused = call(
         &app,
         Method::GET,
-        "/api/me",
+        "/api/v1/me",
         Some(&bearer(&early)),
         None,
         &[],
@@ -825,7 +825,7 @@ async fn accounts_webhooks_are_verified_deduplicated_and_end_sessions() -> anyho
     let fresh = call(
         &app,
         Method::GET,
-        "/api/me",
+        "/api/v1/me",
         Some(&bearer(&later)),
         None,
         &[],
@@ -846,7 +846,7 @@ async fn accounts_webhooks_are_verified_deduplicated_and_end_sessions() -> anyho
     let gone = call(
         &app,
         Method::GET,
-        "/api/me",
+        "/api/v1/me",
         Some(&bearer(&after)),
         None,
         &[],
@@ -918,7 +918,7 @@ async fn proofs_act_for_an_account_only_with_scope_issuer_and_receiver() -> anyh
     let listed = call(
         &app,
         Method::GET,
-        "/api/todos",
+        "/api/v1/todos",
         Some("Proof sap_interface_ok"),
         None,
         &[],
@@ -933,7 +933,7 @@ async fn proofs_act_for_an_account_only_with_scope_issuer_and_receiver() -> anyh
     let created = call(
         &app,
         Method::POST,
-        "/api/todos",
+        "/api/v1/todos",
         Some("Proof sap_interface_ok"),
         Some(json!({"title": "Book the venue", "assigned_to": ada.id})),
         &[],
@@ -959,7 +959,7 @@ async fn proofs_act_for_an_account_only_with_scope_issuer_and_receiver() -> anyh
     let alias = call(
         &app,
         Method::GET,
-        "/api/obo/todos/list",
+        "/api/v1/obo/todos/list",
         Some("Proof sap_interface_ok"),
         None,
         &[],
@@ -970,37 +970,37 @@ async fn proofs_act_for_an_account_only_with_scope_issuer_and_receiver() -> anyh
     for (credential, uri, status, code) in [
         (
             "Proof sap_interface_ok",
-            "/api/projects",
+            "/api/v1/projects",
             StatusCode::FORBIDDEN,
             "proof_scope_missing",
         ),
         (
             "Proof sap_from_dm",
-            "/api/todos",
+            "/api/v1/todos",
             StatusCode::FORBIDDEN,
             "proof_issuer_not_allowed",
         ),
         (
             "Proof sap_for_remind",
-            "/api/todos",
+            "/api/v1/todos",
             StatusCode::UNAUTHORIZED,
             "proof_wrong_receiver",
         ),
         (
             "Proof sap_unknown",
-            "/api/todos",
+            "/api/v1/todos",
             StatusCode::UNAUTHORIZED,
             "proof_invalid",
         ),
         (
             "Proof sap_app_only",
-            "/api/todos",
+            "/api/v1/todos",
             StatusCode::UNAUTHORIZED,
             "proof_without_account",
         ),
         (
             "Proof sapr_refresh",
-            "/api/todos",
+            "/api/v1/todos",
             StatusCode::UNAUTHORIZED,
             "proof_malformed",
         ),
@@ -1019,7 +1019,7 @@ async fn proofs_act_for_an_account_only_with_scope_issuer_and_receiver() -> anyh
     let refused = call(
         &closed,
         Method::GET,
-        "/api/todos",
+        "/api/v1/todos",
         Some("Proof sap_interface_ok"),
         None,
         &[],
@@ -1052,7 +1052,7 @@ async fn every_route_family_applies_the_circle_and_the_custodian_rule() -> anyho
         let me = call(
             &app,
             Method::GET,
-            "/api/me",
+            "/api/v1/me",
             Some(&bearer(token)),
             None,
             &[],
@@ -1063,7 +1063,7 @@ async fn every_route_family_applies_the_circle_and_the_custodian_rule() -> anyho
     let me = call(
         &app,
         Method::GET,
-        "/api/me",
+        "/api/v1/me",
         Some(&bearer(&ada_token)),
         None,
         &[],
@@ -1080,7 +1080,7 @@ async fn every_route_family_applies_the_circle_and_the_custodian_rule() -> anyho
         let reply = call(
             &app,
             Method::POST,
-            "/api/todos",
+            "/api/v1/todos",
             Some(&bearer(&ada_token)),
             Some(json!({"title": "Nobody", "assigned_to": unknown})),
             &[],
@@ -1100,7 +1100,7 @@ async fn every_route_family_applies_the_circle_and_the_custodian_rule() -> anyho
     let closed = call(
         &app,
         Method::POST,
-        "/api/todos",
+        "/api/v1/todos",
         Some(&bearer(&scout_token)),
         Some(todo.clone()),
         &[],
@@ -1111,7 +1111,7 @@ async fn every_route_family_applies_the_circle_and_the_custodian_rule() -> anyho
         "{}",
         closed.body
     );
-    let allowlist = format!("/api/silicons/{}/allowed-accounts", helper.id);
+    let allowlist = format!("/api/v1/silicons/{}/allowed-accounts", helper.id);
     let not_custodian = call(
         &app,
         Method::PUT,
@@ -1152,7 +1152,7 @@ async fn every_route_family_applies_the_circle_and_the_custodian_rule() -> anyho
     let created = call(
         &app,
         Method::POST,
-        "/api/todos",
+        "/api/v1/todos",
         Some(&bearer(&scout_token)),
         Some(todo),
         &[],
@@ -1160,7 +1160,7 @@ async fn every_route_family_applies_the_circle_and_the_custodian_rule() -> anyho
     .await?;
     ensure!(created.status == StatusCode::CREATED, "{}", created.body);
     let todo_path = format!(
-        "/api/todos/{}",
+        "/api/v1/todos/{}",
         created.body["id"].as_str().context("id")?
     );
     for (token, expected) in [
@@ -1215,7 +1215,7 @@ async fn every_route_family_applies_the_circle_and_the_custodian_rule() -> anyho
     let project = call(
         &app,
         Method::POST,
-        "/api/projects",
+        "/api/v1/projects",
         Some(&bearer(&scout_token)),
         Some(json!({"name": "Routes launch", "silicon_ids": [scout.id]})),
         &[],
@@ -1223,7 +1223,7 @@ async fn every_route_family_applies_the_circle_and_the_custodian_rule() -> anyho
     .await?;
     ensure!(project.status == StatusCode::CREATED, "{}", project.body);
     let project_path = format!(
-        "/api/projects/{}",
+        "/api/v1/projects/{}",
         project.body["id"].as_str().context("id")?
     );
     let circle_read = call(
@@ -1286,7 +1286,7 @@ async fn every_route_family_applies_the_circle_and_the_custodian_rule() -> anyho
     ensure!(custodian_read.status == StatusCode::OK);
 
     // Notification settings: the Silicon, or its custodian with ?silicon=.
-    let settings_path = format!("/api/notification-settings?silicon={}", scout.id);
+    let settings_path = format!("/api/v1/notification-settings?silicon={}", scout.id);
     let custodian_settings = call(
         &app,
         Method::GET,
@@ -1317,7 +1317,7 @@ async fn every_route_family_applies_the_circle_and_the_custodian_rule() -> anyho
     let carbon_settings = call(
         &app,
         Method::GET,
-        "/api/notification-settings",
+        "/api/v1/notification-settings",
         Some(&bearer(&ada_token)),
         None,
         &[],
@@ -1333,7 +1333,7 @@ async fn every_route_family_applies_the_circle_and_the_custodian_rule() -> anyho
     let email = call(
         &app,
         Method::GET,
-        "/api/email-settings",
+        "/api/v1/email-settings",
         Some(&bearer(&ada_token)),
         None,
         &[],
@@ -1347,7 +1347,7 @@ async fn every_route_family_applies_the_circle_and_the_custodian_rule() -> anyho
     let silicon_email = call(
         &app,
         Method::GET,
-        "/api/email-settings",
+        "/api/v1/email-settings",
         Some(&bearer(&scout_token)),
         None,
         &[],
@@ -1377,7 +1377,7 @@ async fn me_names_a_custodian_that_never_used_commit() -> anyhow::Result<()> {
         let me = call(
             &app,
             Method::GET,
-            "/api/me",
+            "/api/v1/me",
             Some(&bearer(&token)),
             None,
             &[],
@@ -1396,7 +1396,7 @@ async fn me_names_a_custodian_that_never_used_commit() -> anyhow::Result<()> {
         .await
         .unwrap_or_default()
         .into_iter()
-        .filter(|r| r.url.path() == format!("/accounts/{}", ada.uuid))
+        .filter(|r| r.url.path() == format!("/v1/accounts/{}", ada.uuid))
         .count();
     ensure!(
         lookups == 1,
@@ -1432,7 +1432,7 @@ async fn an_account_named_before_it_used_commit_reads_its_own_view_at_sign_in() 
     let created = call(
         &app,
         Method::POST,
-        "/api/todos",
+        "/api/v1/todos",
         Some(&bearer(&ada_token)),
         Some(json!({"title": "Read the brief", "assigned_to": bea.id})),
         &[],
@@ -1444,7 +1444,7 @@ async fn an_account_named_before_it_used_commit_reads_its_own_view_at_sign_in() 
     let me = call(
         &app,
         Method::GET,
-        "/api/me",
+        "/api/v1/me",
         Some(&bearer(&bea_token)),
         None,
         &[],
@@ -1478,7 +1478,7 @@ async fn a_token_from_the_cutoffs_own_second_is_decided_by_silicon_accounts() ->
     let me = call(
         &app,
         Method::GET,
-        "/api/me",
+        "/api/v1/me",
         Some(&bearer(&first)),
         None,
         &[],
@@ -1512,7 +1512,7 @@ async fn a_token_from_the_cutoffs_own_second_is_decided_by_silicon_accounts() ->
     let refused = call(
         &app,
         Method::GET,
-        "/api/me",
+        "/api/v1/me",
         Some(&bearer(&earlier)),
         None,
         &[],
@@ -1533,7 +1533,7 @@ async fn a_token_from_the_cutoffs_own_second_is_decided_by_silicon_accounts() ->
     let accepted = call(
         &app,
         Method::GET,
-        "/api/me",
+        "/api/v1/me",
         Some(&bearer(&again)),
         None,
         &[],
@@ -1550,7 +1550,7 @@ async fn a_token_from_the_cutoffs_own_second_is_decided_by_silicon_accounts() ->
     let refused = call(
         &app,
         Method::GET,
-        "/api/me",
+        "/api/v1/me",
         Some(&bearer(&before)),
         None,
         &[],
@@ -1561,7 +1561,7 @@ async fn a_token_from_the_cutoffs_own_second_is_decided_by_silicon_accounts() ->
     let accepted = call(
         &app,
         Method::GET,
-        "/api/me",
+        "/api/v1/me",
         Some(&bearer(&after)),
         None,
         &[],
@@ -1574,7 +1574,7 @@ async fn a_token_from_the_cutoffs_own_second_is_decided_by_silicon_accounts() ->
         .await
         .unwrap_or_default()
         .into_iter()
-        .filter(|r| r.url.path() == "/oauth/introspect")
+        .filter(|r| r.url.path() == "/v1/oauth/introspect")
         .count();
     ensure!(
         introspections >= 4,
@@ -1597,7 +1597,7 @@ async fn changes_that_widen_access_never_rest_on_a_cached_answer() -> anyhow::Re
     let created = call(
         &app,
         Method::POST,
-        "/api/projects",
+        "/api/v1/projects",
         Some(&bearer(&token)),
         Some(json!({"name": "Widening"})),
         &[],
@@ -1605,14 +1605,14 @@ async fn changes_that_widen_access_never_rest_on_a_cached_answer() -> anyhow::Re
     .await?;
     ensure!(created.status == StatusCode::CREATED, "{}", created.body);
     let project = format!(
-        "/api/projects/{}",
+        "/api/v1/projects/{}",
         created.body["id"].as_str().unwrap_or_default()
     );
 
     // Silicon Accounts says the token is live once; then Ada signs out (no webhook cutoff for
     // a sign-out Commit itself made), and it says the token is revoked.
     Mock::given(method("POST"))
-        .and(path("/oauth/introspect"))
+        .and(path("/v1/oauth/introspect"))
         .and(body_string_contains(token.as_str()))
         .respond_with(
             ResponseTemplate::new(200).set_body_json(
@@ -1624,7 +1624,7 @@ async fn changes_that_widen_access_never_rest_on_a_cached_answer() -> anyhow::Re
         .mount(&accounts.server)
         .await;
     Mock::given(method("POST"))
-        .and(path("/oauth/introspect"))
+        .and(path("/v1/oauth/introspect"))
         .respond_with(ResponseTemplate::new(200).set_body_json(json!({"active": false})))
         .with_priority(2)
         .mount(&accounts.server)
@@ -1658,7 +1658,7 @@ async fn changes_that_widen_access_never_rest_on_a_cached_answer() -> anyhow::Re
     // The same for a proof: valid once, then revoked.
     let proof = "sap_widen_proof";
     Mock::given(method("POST"))
-        .and(path("/proofs/verify"))
+        .and(path("/v1/proofs/verify"))
         .and(body_string_contains(proof))
         .respond_with(ResponseTemplate::new(200).set_body_json(valid_proof(
             "interface",
@@ -1671,7 +1671,7 @@ async fn changes_that_widen_access_never_rest_on_a_cached_answer() -> anyhow::Re
         .mount(&accounts.server)
         .await;
     Mock::given(method("POST"))
-        .and(path("/proofs/verify"))
+        .and(path("/v1/proofs/verify"))
         .respond_with(
             ResponseTemplate::new(200).set_body_json(json!({"valid": false, "expires_at": null})),
         )
@@ -1723,7 +1723,7 @@ async fn reads_at_the_same_moment_share_one_check_and_changes_never_do() -> anyh
     let short = 500;
     let takes = Arc::new(AtomicU64::new(long));
     Mock::given(method("GET"))
-        .and(path("/userinfo"))
+        .and(path("/v1/userinfo"))
         .respond_with(
             ResponseTemplate::new(200)
                 .set_delay(Duration::from_millis(long))
@@ -1736,7 +1736,7 @@ async fn reads_at_the_same_moment_share_one_check_and_changes_never_do() -> anyh
     let says = Arc::clone(&active);
     let delay = Arc::clone(&takes);
     Mock::given(method("POST"))
-        .and(path("/oauth/introspect"))
+        .and(path("/v1/oauth/introspect"))
         .respond_with(move |_: &wiremock::Request| {
             ResponseTemplate::new(200)
                 .set_delay(Duration::from_millis(delay.load(Ordering::SeqCst)))
@@ -1752,7 +1752,7 @@ async fn reads_at_the_same_moment_share_one_check_and_changes_never_do() -> anyh
         "account_uuid": ada.uuid, "organizations": [], "groups": [], "share_targets": []
     });
     Mock::given(method("GET"))
-        .and(path("/integrations/commit/me"))
+        .and(path("/v1/integrations/commit/me"))
         .respond_with(move |_: &wiremock::Request| {
             ResponseTemplate::new(200)
                 .set_delay(Duration::from_millis(delay.load(Ordering::SeqCst)))
@@ -1768,7 +1768,7 @@ async fn reads_at_the_same_moment_share_one_check_and_changes_never_do() -> anyh
             call(
                 &app,
                 Method::GET,
-                "/api/todos",
+                "/api/v1/todos",
                 Some(&credential),
                 None,
                 &[],
@@ -1785,9 +1785,9 @@ async fn reads_at_the_same_moment_share_one_check_and_changes_never_do() -> anyh
             .unwrap_or_default()
         {
             match request.url.path() {
-                "/oauth/introspect" => asked.0 += 1,
-                "/integrations/commit/me" => asked.1 += 1,
-                "/userinfo" => asked.2 += 1,
+                "/v1/oauth/introspect" => asked.0 += 1,
+                "/v1/integrations/commit/me" => asked.1 += 1,
+                "/v1/userinfo" => asked.2 += 1,
                 _ => {}
             }
         }
@@ -1813,7 +1813,7 @@ async fn reads_at_the_same_moment_share_one_check_and_changes_never_do() -> anyh
     let change = call(
         &app,
         Method::POST,
-        "/api/todos",
+        "/api/v1/todos",
         Some(&credential),
         Some(json!({"title": "A change", "assigned_to": ada.id})),
         &[],
@@ -1886,7 +1886,7 @@ async fn bug_reports_go_to_the_people_in_the_settings_or_are_only_saved() -> any
         let reply = call(
             &app,
             Method::POST,
-            "/api/reports",
+            "/api/v1/reports",
             Some(&credential),
             Some(json!({"message": "Steps to reproduce"})),
             &[],
@@ -1929,7 +1929,7 @@ async fn a_custodian_new_to_commit_can_use_it_right_after_a_transfer() -> anyhow
     let me = call(
         &app,
         Method::GET,
-        "/api/me",
+        "/api/v1/me",
         Some(&bearer(&scout_token)),
         None,
         &[],
@@ -1977,7 +1977,7 @@ async fn a_custodian_new_to_commit_can_use_it_right_after_a_transfer() -> anyhow
         let me = call(
             &app,
             Method::GET,
-            "/api/me",
+            "/api/v1/me",
             Some(&bearer(&bea_token)),
             None,
             &[],
@@ -1998,7 +1998,7 @@ async fn a_custodian_new_to_commit_can_use_it_right_after_a_transfer() -> anyhow
     let me = call(
         &app,
         Method::GET,
-        "/api/me",
+        "/api/v1/me",
         Some(&bearer(&scout_token)),
         None,
         &[],
@@ -2024,8 +2024,8 @@ async fn an_account_first_seen_while_silicon_accounts_fails_recovers() -> anyhow
     let app = router(&pool, &accounts, "", true)?;
     let token = accounts.token(&ada);
     for (route, priority) in [
-        ("/userinfo".to_owned(), 1),
-        (format!("/accounts/{}", ada.uuid), 1),
+        ("/v1/userinfo".to_owned(), 1),
+        (format!("/v1/accounts/{}", ada.uuid), 1),
     ] {
         Mock::given(method("GET"))
             .and(path(route))
@@ -2039,7 +2039,7 @@ async fn an_account_first_seen_while_silicon_accounts_fails_recovers() -> anyhow
             .await;
     }
     Mock::given(method("GET"))
-        .and(path("/userinfo"))
+        .and(path("/v1/userinfo"))
         .and(header("authorization", format!("Bearer {token}")))
         .respond_with(ResponseTemplate::new(200).set_body_json(ada.app_view()))
         .with_priority(2)
@@ -2049,7 +2049,7 @@ async fn an_account_first_seen_while_silicon_accounts_fails_recovers() -> anyhow
         let me = call(
             &app,
             Method::GET,
-            "/api/me",
+            "/api/v1/me",
             Some(&bearer(&token)),
             None,
             &[],
@@ -2092,7 +2092,7 @@ async fn todo_edits_cannot_restore_or_widen_private_project_membership() -> anyh
             call(
                 &app,
                 Method::GET,
-                "/api/me",
+                "/api/v1/me",
                 Some(&bearer(token)),
                 None,
                 &[]
@@ -2105,7 +2105,7 @@ async fn todo_edits_cannot_restore_or_widen_private_project_membership() -> anyh
     let project = call(
         &app,
         Method::POST,
-        "/api/projects",
+        "/api/v1/projects",
         Some(&bearer(&ada_token)),
         Some(json!({"name":"Private planning", "private":true,"carbon_ids":[ada.id,bea.id]})),
         &[],
@@ -2120,7 +2120,7 @@ async fn todo_edits_cannot_restore_or_widen_private_project_membership() -> anyh
     let todo = call(
         &app,
         Method::POST,
-        "/api/todos",
+        "/api/v1/todos",
         Some(&bearer(&bea_token)),
         Some(json!({"title":"Bea's work", "assigned_to":bea.id,"project_id":project_id})),
         &[],
@@ -2128,13 +2128,13 @@ async fn todo_edits_cannot_restore_or_widen_private_project_membership() -> anyh
     .await?;
     ensure!(todo.status == StatusCode::CREATED, "todo: {}", todo.body);
     let todo_path = format!(
-        "/api/todos/{}",
+        "/api/v1/todos/{}",
         todo.body["id"].as_str().context("todo id")?
     );
     let removed = call(
         &app,
         Method::PATCH,
-        &format!("/api/projects/{project_id}"),
+        &format!("/api/v1/projects/{project_id}"),
         Some(&bearer(&ada_token)),
         Some(json!({"carbon_ids":[ada.id]})),
         &[],
@@ -2163,7 +2163,7 @@ async fn todo_edits_cannot_restore_or_widen_private_project_membership() -> anyh
         call(
             &app,
             Method::GET,
-            &format!("/api/projects/{project_id}"),
+            &format!("/api/v1/projects/{project_id}"),
             Some(&bearer(&bea_token)),
             None,
             &[]
@@ -2232,7 +2232,7 @@ async fn lifecycle_before_first_use_survives_and_proofs_cannot_restore_access() 
         let refused = call(
             &app,
             Method::GET,
-            "/api/me",
+            "/api/v1/me",
             Some(&bearer(&token)),
             None,
             &[],
@@ -2254,7 +2254,7 @@ async fn lifecycle_before_first_use_survives_and_proofs_cannot_restore_access() 
             let refused = call(
                 &app,
                 Method::GET,
-                "/api/me",
+                "/api/v1/me",
                 Some("Proof sap_after_removal"),
                 None,
                 &[],
@@ -2267,7 +2267,7 @@ async fn lifecycle_before_first_use_survives_and_proofs_cannot_restore_access() 
             let accepted = call(
                 &app,
                 Method::GET,
-                "/api/me",
+                "/api/v1/me",
                 Some(&bearer(&fresh)),
                 None,
                 &[],
@@ -2277,7 +2277,7 @@ async fn lifecycle_before_first_use_survives_and_proofs_cannot_restore_access() 
             let accepted = call(
                 &app,
                 Method::GET,
-                "/api/me",
+                "/api/v1/me",
                 Some("Proof sap_after_removal"),
                 None,
                 &[],
@@ -2299,7 +2299,7 @@ async fn a_definite_userinfo_refusal_never_falls_back_to_directory_identity() ->
     let accounts = Accounts::start(&[&account]).await;
     let app = router(&pool, &accounts, "", true)?;
     Mock::given(method("GET"))
-        .and(path("/userinfo"))
+        .and(path("/v1/userinfo"))
         .respond_with(
             ResponseTemplate::new(401)
                 .set_body_json(json!({"error":{"code":"invalid_token","message":"Sign-in ended"}})),
@@ -2309,7 +2309,7 @@ async fn a_definite_userinfo_refusal_never_falls_back_to_directory_identity() ->
     let refused = call(
         &app,
         Method::GET,
-        "/api/me",
+        "/api/v1/me",
         Some(&bearer(&accounts.token(&account))),
         None,
         &[],
@@ -2341,7 +2341,7 @@ async fn stale_custody_is_refreshed_and_sql_never_grants_expired_relationships()
             call(
                 &app,
                 Method::GET,
-                "/api/me",
+                "/api/v1/me",
                 Some(&bearer(&token)),
                 None,
                 &[]
@@ -2360,7 +2360,7 @@ async fn stale_custody_is_refreshed_and_sql_never_grants_expired_relationships()
     ensure!(!stale, "cached SQL custody must expire before refresh");
     silicon.custodian = Some((new.uuid.clone(), new.id.clone()));
     Mock::given(method("GET"))
-        .and(path(format!("/accounts/{}", silicon.uuid)))
+        .and(path(format!("/v1/accounts/{}", silicon.uuid)))
         .respond_with(ResponseTemplate::new(200).set_body_json(silicon.summary()))
         .with_priority(1)
         .mount(&accounts.server)
@@ -2368,7 +2368,7 @@ async fn stale_custody_is_refreshed_and_sql_never_grants_expired_relationships()
     let old_view = call(
         &app,
         Method::GET,
-        "/api/me",
+        "/api/v1/me",
         Some(&bearer(&accounts.token(&old))),
         None,
         &[],
@@ -2382,7 +2382,7 @@ async fn stale_custody_is_refreshed_and_sql_never_grants_expired_relationships()
     let new_view = call(
         &app,
         Method::GET,
-        "/api/me",
+        "/api/v1/me",
         Some(&bearer(&accounts.token(&new))),
         None,
         &[],
@@ -2423,7 +2423,7 @@ async fn retired_uuid_tokens_cannot_recreate_the_old_account() -> anyhow::Result
     let result = call(
         &app,
         Method::GET,
-        "/api/me",
+        "/api/v1/me",
         Some(&bearer(&accounts.token(&ada))),
         None,
         &[],
@@ -2454,7 +2454,7 @@ async fn retired_webhook_subjects_and_nested_custodians_cannot_return() -> anyho
         call(
             &app,
             Method::GET,
-            "/api/me",
+            "/api/v1/me",
             Some(&bearer(&token)),
             None,
             &[]
@@ -2500,7 +2500,7 @@ async fn workflow_request(
     let response = call(
         app,
         verb.clone(),
-        &format!("/api/{path}"),
+        &format!("/api/v1/{path}"),
         Some(&bearer(user)),
         body,
         &[],
@@ -2533,7 +2533,7 @@ async fn org_membership(
     } else {
         vec![]
     };
-    Mock::given(method("GET")).and(path("/integrations/commit/me")).and(header("authorization",bearer(token)))
+    Mock::given(method("GET")).and(path("/v1/integrations/commit/me")).and(header("authorization",bearer(token)))
         .respond_with(ResponseTemplate::new(200).set_body_json(json!({"account_uuid":user.uuid,"organizations":[{"org_id":"studio","name":"Studio","capabilities":{"admin":admin}}],"groups":groups,"share_targets":targets})))
         .with_priority(priority).mount(&accounts.server).await;
 }
@@ -2598,7 +2598,7 @@ async fn boards_connect_teams_contacts_and_cross_project_work() -> anyhow::Resul
     let denied = call(
         &app,
         Method::POST,
-        "/api/boards",
+        "/api/v1/boards",
         Some(&bearer(&worker)),
         Some(json!({"name":"Denied","parent_id":board})),
         &[],
@@ -2608,7 +2608,7 @@ async fn boards_connect_teams_contacts_and_cross_project_work() -> anyhow::Resul
     let private = call(
         &app,
         Method::GET,
-        &format!("/api/{board_path}"),
+        &format!("/api/v1/{board_path}"),
         Some(&bearer(&other)),
         None,
         &[],
@@ -2708,7 +2708,7 @@ async fn boards_connect_teams_contacts_and_cross_project_work() -> anyhow::Resul
     let unauthorized = call(
         &app,
         Method::PUT,
-        "/api/project-links",
+        "/api/v1/project-links",
         Some(&bearer(&other)),
         Some(links),
         &[],
@@ -2742,7 +2742,7 @@ async fn boards_connect_teams_contacts_and_cross_project_work() -> anyhow::Resul
     let outside_claim = call(
         &app,
         Method::POST,
-        &format!("/api/{claim_path}"),
+        &format!("/api/v1/{claim_path}"),
         Some(&bearer(&other)),
         None,
         &[],
@@ -2788,7 +2788,7 @@ async fn boards_connect_teams_contacts_and_cross_project_work() -> anyhow::Resul
         ("contacts.write", "sap_contact_write"),
     ] {
         Mock::given(method("POST"))
-            .and(path("/proofs/user-verification"))
+            .and(path("/v1/proofs/user-verification"))
             .and(header("authorization", basic()))
             .and(wiremock::matchers::body_partial_json(
                 json!({"subject_token":admin,"receiving_app":"silicon-contacts","scopes":[scope]}),
@@ -2798,11 +2798,11 @@ async fn boards_connect_teams_contacts_and_cross_project_work() -> anyhow::Resul
             .await;
     }
     for (url, data) in [
-        ("/me".to_owned(), json!({"account":owner.summary()})),
-        ("/relationships".into(), json!({"items":[]})),
-        ("/contacts".into(), json!({"items":contacts,"total":2})),
-        (format!("/contacts/{}", peer.uuid), contacts[0].clone()),
-        ("/lookup".into(), peer.summary()),
+        ("/v1/me".to_owned(), json!({"account":owner.summary()})),
+        ("/v1/relationships".into(), json!({"items":[]})),
+        ("/v1/contacts".into(), json!({"items":contacts,"total":2})),
+        (format!("/v1/contacts/{}", peer.uuid), contacts[0].clone()),
+        ("/v1/lookup".into(), peer.summary()),
     ] {
         Mock::given(method("GET"))
             .and(path(url))
@@ -2812,7 +2812,7 @@ async fn boards_connect_teams_contacts_and_cross_project_work() -> anyhow::Resul
             .await;
     }
     Mock::given(method("POST"))
-        .and(path("/contacts"))
+        .and(path("/v1/contacts"))
         .and(header("authorization", "Proof sap_contact_write"))
         .and(wiremock::matchers::body_partial_json(
             json!({"id":peer.uuid,"name":"Marigold","trust":120,"photo_id":contact_photo}),
@@ -2848,7 +2848,7 @@ async fn boards_connect_teams_contacts_and_cross_project_work() -> anyhow::Resul
     .await?;
     ensure!(
         saved["display_name"] == "Marigold"
-            && saved["pfp_url"] == format!("/api/contacts/photos/{contact_photo}")
+            && saved["pfp_url"] == format!("/api/v1/contacts/photos/{contact_photo}")
     );
     // Several at once: the same answer for each, one check and one proof for all of them.
     let asked = async || {
@@ -2861,8 +2861,8 @@ async fn boards_connect_teams_contacts_and_cross_project_work() -> anyhow::Resul
                 .count()
         };
         (
-            count("/oauth/introspect"),
-            count("/proofs/user-verification"),
+            count("/v1/oauth/introspect"),
+            count("/v1/proofs/user-verification"),
         )
     };
     let before = asked().await;
@@ -2887,7 +2887,7 @@ async fn boards_connect_teams_contacts_and_cross_project_work() -> anyhow::Resul
         let refused = call(
             &app,
             Method::POST,
-            "/api/people/resolve",
+            "/api/v1/people/resolve",
             Some(&bearer(&admin)),
             Some(json!({ "ids": ids })),
             &[],
@@ -2922,7 +2922,7 @@ async fn boards_connect_teams_contacts_and_cross_project_work() -> anyhow::Resul
         call(
             &app,
             Method::GET,
-            &format!("/api/{board_path}"),
+            &format!("/api/v1/{board_path}"),
             Some(&bearer(&worker)),
             None,
             &[]
@@ -2950,7 +2950,7 @@ async fn ordinary_reads_require_live_access_tokens_for_commit() -> anyhow::Resul
         let token = accounts.token_with(&user, |claims| claims["jti"] = json!(new_uuid()));
         accounts.userinfo(&token, &user).await;
         Mock::given(method("POST"))
-            .and(path("/oauth/introspect"))
+            .and(path("/v1/oauth/introspect"))
             .and(header("authorization", basic()))
             .and(body_string_contains(&token))
             .respond_with(
@@ -2962,7 +2962,7 @@ async fn ordinary_reads_require_live_access_tokens_for_commit() -> anyhow::Resul
         let reply = call(
             &app,
             Method::GET,
-            "/api/me",
+            "/api/v1/me",
             Some(&bearer(&token)),
             None,
             &[],

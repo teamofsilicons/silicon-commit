@@ -80,7 +80,7 @@ createServer(async (req, res) => {
     return;
   }
   const u = new URL(req.url!, "http://127.0.0.1:4326"),
-    path = u.pathname.replace(/^\/api/, ""),
+    path = u.pathname.replace(/^\/api\/v1/, ""),
     parts = path.split("/").filter(Boolean),
     method = req.method!;
   const actor = req.headers.authorization?.includes("carbon")

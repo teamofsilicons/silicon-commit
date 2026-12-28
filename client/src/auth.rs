@@ -305,7 +305,7 @@ impl AccountsAuth {
         &self.app_id
     }
 
-    /// `POST /device/authorize` with Commit's `client_id`: starts a Carbon's sign-in.
+    /// `POST /v1/device/authorize` with Commit's `client_id`: starts a Carbon's sign-in.
     /// Show `user_code` and `verification_uri` (or `verification_uri_complete`), then poll
     /// with [`AccountsAuth::wait_for_device_sign_in`]. `scope` asks for extra details the
     /// Carbon may share (space-separated, e.g. `email`); `client_label` names this device in
@@ -424,7 +424,7 @@ impl AccountsAuth {
     }
 
     /// Ends the sign-in behind a refresh token (or access token) at Silicon Accounts
-    /// (`POST /oauth/revoke` with Commit's `client_id`). Commit hears
+    /// (`POST /v1/oauth/revoke` with Commit's `client_id`). Commit hears
     /// `membership.signed_out` with reason `app_revoked`; the account's other sign-ins stay.
     /// An unknown or already-ended token answers `revoked: false` with the reason.
     pub async fn revoke(&self, token: &str) -> Result<Revocation, Error> {
@@ -446,7 +446,7 @@ impl AccountsAuth {
         }))
     }
 
-    /// `POST /oauth/{endpoint}` with a form body, no redirects, and the service's error
+    /// `POST /v1/oauth/{endpoint}` with a form body, no redirects, and the service's error
     /// bodies turned into typed Silicon Accounts errors.
     async fn post_form<T: DeserializeOwned>(
         &self,
@@ -457,7 +457,7 @@ impl AccountsAuth {
         if let Ok(mut segments) = url.path_segments_mut() {
             segments.pop_if_empty().extend(["oauth", endpoint]);
         }
-        let what = format!("POST /oauth/{endpoint}");
+        let what = format!("POST /v1/oauth/{endpoint}");
         let request = self
             .http
             .post(url)

@@ -392,9 +392,9 @@ def edges():
     check("a wrong method", ask("DELETE", "/todos", FAY), 405)
     sign_in = {"content-type": "application/json", "idempotency-key": uuid.uuid4().hex,
                "authorization": "Bearer " + TOKENS[FAY["uuid"]]}
-    check("a broken body", send("commit-pods-api-1", "POST", "/api/todos", sign_in, b"{"), 400)
+    check("a broken body", send("commit-pods-api-1", "POST", "/api/v1/todos", sign_in, b"{"), 400)
     # One byte more than the limit, so that everything is sent before the answer comes.
-    check("a too large body", send("commit-pods-api-1", "POST", "/api/todos", sign_in, b" " * (1024 * 1024 + 1)), 413)
+    check("a too large body", send("commit-pods-api-1", "POST", "/api/v1/todos", sign_in, b" " * (1024 * 1024 + 1)), 413)
 
 
 def deliveries():

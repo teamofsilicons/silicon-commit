@@ -13,7 +13,7 @@ use wiremock::{
 
 async fn me_endpoint(api: &MockServer, token: &str) {
     Mock::given(method("GET"))
-        .and(path("/api/me"))
+        .and(path("/api/v1/me"))
         .and(header("authorization", format!("Bearer {token}").as_str()))
         .respond_with(
             ResponseTemplate::new(200).set_body_json(
@@ -26,7 +26,7 @@ async fn me_endpoint(api: &MockServer, token: &str) {
 
 async fn device_authorize(accounts: &MockServer, scope: Option<&'static str>) {
     Mock::given(method("POST"))
-        .and(path("/device/authorize"))
+        .and(path("/v1/device/authorize"))
         .and(move |r: &wiremock::Request| {
             let body: Value = serde_json::from_slice(&r.body).unwrap_or_default();
             body["client_id"] == "commit"
@@ -47,7 +47,7 @@ async fn device_authorize(accounts: &MockServer, scope: Option<&'static str>) {
 
 async fn device_poll(accounts: &MockServer, response: ResponseTemplate) {
     Mock::given(method("POST"))
-        .and(path("/oauth/token"))
+        .and(path("/v1/oauth/token"))
         .and(body_string_contains("device_code=sad_device_secret"))
         .and(body_string_contains("client_id=commit"))
         .respond_with(response)
@@ -179,7 +179,7 @@ async fn silicons_sign_in_with_a_short_lived_token_on_stdin_as_a_public_client()
     let accounts = MockServer::start().await;
     let api = MockServer::start().await;
     Mock::given(method("POST"))
-        .and(path("/oauth/token"))
+        .and(path("/v1/oauth/token"))
         .and(body_string_contains(
             "grant_type=urn%3Asilicon%3Aparams%3Aoauth%3Agrant-type%3Aslt",
         ))
@@ -196,7 +196,7 @@ async fn silicons_sign_in_with_a_short_lived_token_on_stdin_as_a_public_client()
         .mount(&accounts)
         .await;
     Mock::given(method("POST"))
-        .and(path("/oauth/revoke"))
+        .and(path("/v1/oauth/revoke"))
         .and(body_string_contains("token=sar_silicon"))
         .respond_with(ResponseTemplate::new(200).set_body_json(json!({"revoked":true})))
         .mount(&accounts)
@@ -269,7 +269,7 @@ async fn refused_short_lived_tokens_explain_why_and_how_to_mint_a_new_one() {
     ];
     for (slt, description, _) in cases {
         Mock::given(method("POST"))
-            .and(path("/oauth/token"))
+            .and(path("/v1/oauth/token"))
             .and(body_string_contains(format!("slt={slt}")))
             .respond_with(oauth_error("invalid_grant", description))
             .mount(&accounts)
@@ -354,7 +354,7 @@ async fn signing_in_again_replaces_the_session_and_ends_the_previous_sign_in() {
         ),
     );
     Mock::given(method("POST"))
-        .and(path("/oauth/revoke"))
+        .and(path("/v1/oauth/revoke"))
         .and(body_string_contains("token=sar_previous"))
         .and(body_string_contains("client_id=commit"))
         .respond_with(ResponseTemplate::new(200).set_body_json(json!({"revoked":true})))
@@ -362,7 +362,7 @@ async fn signing_in_again_replaces_the_session_and_ends_the_previous_sign_in() {
         .mount(&old_accounts)
         .await;
     Mock::given(method("POST"))
-        .and(path("/oauth/token"))
+        .and(path("/v1/oauth/token"))
         .and(body_string_contains("slt=slt_next"))
         .respond_with(
             ResponseTemplate::new(200)
@@ -401,7 +401,7 @@ async fn no_save_prints_the_tokens_once_and_writes_nothing() {
     let home = Home::new();
     let accounts = MockServer::start().await;
     Mock::given(method("POST"))
-        .and(path("/oauth/token"))
+        .and(path("/v1/oauth/token"))
         .respond_with(ResponseTemplate::new(200).set_body_json(tokens(
             "eyJ.printed",
             "sar_printed",
