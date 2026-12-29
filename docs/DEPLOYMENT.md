@@ -23,7 +23,6 @@ The API needs `COMMIT_APP_SECRET`, `COMMIT_ACCOUNTS_WEBHOOK_SECRET` and, for app
 reports by email. Health and readiness endpoints are `/healthz` and `/readyz`; the product API is mounted at `/api/v1/`,
 and Silicon Accounts events arrive at `/webhook/`.
 
-The first deployment of the Silicon Accounts build follows the [cutover runbook](migration/cutover.md): after the
-migration, link the existing data with `commit-migrate link-identities`.
+For remaining unlinked IAM rows see [`commit-migrate link-identities`](ACCOUNTS.md).
 
 Commit's own production runs as pods. [`deploy/`](../deploy/README.md) says what they need and how a release goes.

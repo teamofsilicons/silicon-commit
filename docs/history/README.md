@@ -4,7 +4,7 @@ Records from Commit's earlier releases, kept as they were written: release notes
 contracts and design notes from the time Commit signed people in through its previous identity service and was
 installed with the previous package manager. They describe what was true then. None of them is a current instruction; the current
 guides are in [`docs/`](../README.md), and the move to Silicon Accounts and Silicon Apps is recorded in
-[`docs/migration/`](../migration/decisions.md).
+[the migration decisions](decisions.md).
 
 The documentation site and the guides bundled into the CLI leave this folder out.
 

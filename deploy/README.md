@@ -9,9 +9,7 @@ What the machines that run Commit need. Nothing here runs by itself, and merging
 | Here | What it is |
 | --- | --- |
 | [`pod.yaml`](pod.yaml), [`pods/`](pods/README.md) | **Production since 2026-12-26:** what Commit needs to run as pods, and the test that proves it |
-| [`shared-host/`](shared-host/README.md) | The machine before that, switched off on 2026-12-26. Its `Dockerfile` is still built by the checks on GitHub |
 | `postgres_runtime_grants.sql` | Gives the API and worker database roles only the access they need. Run it after every migration; in pods `/server migrate` does it |
-| `parallel/` | The one-time script that ran the Silicon Accounts version next to the older one |
 
 The website is not deployed from here: it is a Vercel project with the root folder [`web/`](../web/README.md).
 
@@ -25,7 +23,7 @@ The website is not deployed from here: it is a Vercel project with the root fold
 ## Test
 
 ```sh
-python3 deploy/parallel/test_install.py
+deploy/pods/test.sh IMAGE
 ```
 
 ## Settings, addresses and data

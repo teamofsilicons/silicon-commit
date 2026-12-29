@@ -74,9 +74,6 @@ with the assignee; `assigned_to: null` reopens unassigned work. Todos accept an 
 - `POST /reports`: authenticated report `{message,pr?}` with Idempotency-Key.
 - `GET /contracts`: live [contract governance](CONTRACTS.md).
 
-`/api/v1/obo/…` paths of the previous release remain for one release; each performs exactly the action of its
-canonical route with the same credentials.
-
 ## Account events
 
 Silicon Accounts posts account events to `POST /webhook/`. Commit verifies `X-Accounts-Signature` over

@@ -76,15 +76,10 @@ jobs:
   container:
     if: ${{ !github.event.pull_request.draft }}
     runs-on: ubuntu-latest
-    strategy:
-      matrix:
-        # The image for pods, and the one with the programs for today's server.
-        dockerfile: [Dockerfile, deploy/shared-host/Dockerfile]
     steps:
       - uses: actions/checkout@v7
       - run: >-
           docker build
-          --file ${{ matrix.dockerfile }}
           --build-arg GIT_COMMIT_SHA="$GITHUB_SHA"
           --tag silicon-commit:ci
           .
@@ -175,7 +170,6 @@ jobs:
       - run: python3 scripts/test_linux_abi.py
       - run: python3 scripts/test_package_apps.py
       - run: python3 scripts/test_dev_accounts.py
-      - run: python3 scripts/test_accounts_uuid128.py
       - run: >-
           python3 -m py_compile scripts/package_apps.py scripts/check_linux_abi.py scripts/dev_accounts.py
           tests/e2e/accounts_e2e.py

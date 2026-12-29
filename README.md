@@ -30,7 +30,6 @@ Each of these has its own README: what it does, how it works, and how to run and
 | [`deploy/`](deploy/README.md) | What the production machine needs |
 | [`scripts/`](scripts/README.md) | Local development, packaging and one-time tools |
 | [`tests/`](tests/README.md) | Tests of the service against a real database, and end-to-end scenarios |
-| [`frontend/`](frontend/README.md) | The previous website, no longer used |
 
 When you change code in a folder, update its README and its "Last updated" date.
 
@@ -232,25 +231,12 @@ both traceable and deduplicatable.
 
 ## Deployment
 
-Two images can be built, both running as an unprivileged user, with the source
-revision embedded in the public version response:
-
-- `Dockerfile` is for pods: one program, `/server`, with the commands `serve`,
-  `worker` and `migrate`. See [`deploy/pods/`](deploy/pods/README.md).
-- `deploy/shared-host/Dockerfile` contains the three separate programs that ran
-  on the earlier server. For example:
-
-```sh
-docker build --file deploy/shared-host/Dockerfile \
-  --build-arg GIT_COMMIT_SHA="$(git rev-parse HEAD)" \
-  --tag silicon-commit:0.7.0 \
-  .
-```
+`Dockerfile` builds one unprivileged program, `/server`, with the commands `serve`,
+`worker` and `migrate`. See [`deploy/pods/`](deploy/pods/README.md).
 
 Run migrations as a release step before rolling out compatible API and worker
 replicas, then apply `deploy/postgres_runtime_grants.sql` before starting the
 new runtime version (`/server migrate` does both). API startup never mutates the
 schema.
 
-Production runs the first one as pods: see [`deploy/`](deploy/README.md). The move to Silicon Accounts is
-recorded in the [cutover runbook](docs/migration/cutover.md).
+Production runs as pods. See [deployment](deploy/README.md) and [migration decisions](docs/history/decisions.md).

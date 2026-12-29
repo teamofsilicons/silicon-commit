@@ -52,7 +52,7 @@ ROOT = Path(__file__).resolve().parents[1]
 APP_ID = "commit"
 WEBHOOK_PATH = "/webhook/"
 LOOPBACK = {"localhost", "127.0.0.1", "::1"}
-# The actions production allows the Silicon Interface (docs/migration/cutover.md, step 4).
+# The actions the local fixture allows the Silicon Interface.
 INTERFACE_ACTIONS = (
     "commit.todos.list", "commit.todos.create", "commit.todos.read", "commit.todos.update", "commit.todos.delete",
     "commit.todo_notes.list", "commit.todo_notes.create", "commit.projects.list", "commit.projects.read",

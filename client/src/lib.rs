@@ -661,9 +661,7 @@ impl Client {
             .http
             .request(method, self.url(path, scope)?)
             .query(query)
-            .header("x-commit-supported-versions", CONTRACT_VERSION.to_string())
-            // Commit records no telemetry. Deployments older than 0.6.0 did unless asked not to.
-            .header("x-commit-telemetry", "off");
+            .header("x-commit-supported-versions", CONTRACT_VERSION.to_string());
         if scope == Scope::Api {
             match &self.credential {
                 Some(Credential::Bearer(token)) => {

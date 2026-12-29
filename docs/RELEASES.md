@@ -34,10 +34,7 @@ current; the CLI never replaces itself. The Rust client is a normal Cargo depend
    `silicon-apps withdraw commit RELEASE_ID --reason '…'`; updaters move installed copies off it.
 5. Publish the crates: `cargo publish -p silicon-commit-client`, then `cargo publish -p silicon-commit-cli`.
 
-The service and the web ship separately: the backend image comes from the **Build pinned ARM64 backend image**
-workflow on a `release/**` branch and is rolled out as in
-[`deploy/shared-host/RELEASE.md`](../deploy/shared-host/RELEASE.md); the web
-deploys to its Vercel project.
+The backend and website follow the [deployment workflow](../deploy/README.md).
 
 ## Targets
 

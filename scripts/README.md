@@ -1,6 +1,6 @@
 # Scripts
 
-Last updated: 2026-12-26
+Last updated: 2026-12-29
 
 Tools for people who work on Commit. The service does not use them, and none of them publishes or deploys anything.
 
@@ -11,8 +11,6 @@ Tools for people who work on Commit. The service does not use them, and none of 
 | `package-apps.sh` | Packs one `commit` program for Silicon Apps. Calls `package_apps.py` and fills in [`packaging/apps.yaml.in`](../packaging/apps.yaml.in). |
 | `build-release-macos.sh` | Builds the CLI for release on a Mac. |
 | `check_linux_abi.py` | Refuses a Linux program that needs a glibc newer than 2.28. |
-| `verify_native_apps_release.py` | Runs a finished archive on its own kind of machine and writes a report. |
-| `accounts_uuid128.py` | One-time change of account uuids in the database. A trial run unless told otherwise. Stop every writer first. |
 
 ## How a local run works
 

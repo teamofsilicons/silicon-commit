@@ -1,6 +1,6 @@
 # Documentation site
 
-Last updated: 2026-12-26
+Last updated: 2026-12-29
 
 ## What this is
 
@@ -9,7 +9,7 @@ engines read it. It is plain files: no server code, no sign-in, no settings.
 
 ## How it works
 
-1. `build.mjs` reads every page in `docs/`, except `docs/history/` and `docs/migration/`, and turns it into HTML.
+1. `build.mjs` reads every page in `docs/`, except `docs/history/`, and turns it into HTML.
    `START.md` becomes the front page. The version on each page comes from the top `Cargo.toml`.
 2. It adds the search list, the sitemap, `openapi.yaml`, `install.sh`, the fonts, and small pages that send readers of
    removed addresses on to the new page.

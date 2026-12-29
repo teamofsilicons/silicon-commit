@@ -12,4 +12,4 @@ Send `X-Commit-API-Version: 2` or `X-Commit-Supported-Versions: 2`. The backend 
 
 Breaking schema or semantics changes require a new API version and parallel handlers. Within a version, additions are optional and clients should tolerate new response fields. Contract consumer tests cover HTTP method/path, credentials, retries, error mapping, and negotiated versions. OpenAPI is checked in CI alongside client and CLI transport tests.
 
-An operator explicitly marks a replaced version deprecated in `commit.contract_versions`, setting `deprecated_at`. Active versions never auto-retire. Deprecated versions receive a `Deprecation` header and documentation link; admission records the last production request. After seven continuous days without production traffic, the worker or next admission retires that version. Retired contracts return 410; `/contracts` remains available to discover migration options. Publish and validate the replacement before deprecating a version.
+Negotiating contract 2 does not count requests or write to the database. The database keeps the old contract ledger for rollback.

@@ -102,5 +102,4 @@ on disk. Attachments are only links: Commit stores no files. Email content waits
 - Changing a keeping time affects only new rows: each row stores its own end date.
 - A new table is closed to the API and the worker until `deploy/postgres_runtime_grants.sql` is extended and run again.
 - That file is also part of the program: `migrate` runs it when the two database users are named in its settings.
-- `/api/v1/obo/…` are older names of the same routes, with the same sign-in rules.
 - A setting name that is no longer read is only a warning in the log at start.

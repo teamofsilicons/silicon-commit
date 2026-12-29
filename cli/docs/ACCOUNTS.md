@@ -75,5 +75,4 @@ commit-migrate link-identities --file mapping.csv --dry-run
 commit-migrate link-identities --file mapping.csv
 ```
 
-The command runs in one transaction, prints a JSON report and is safe to repeat. See the
-[cutover runbook](migration/cutover.md).
+The command runs in one transaction, prints a JSON report and is safe to repeat.

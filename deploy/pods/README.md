@@ -4,8 +4,7 @@ Last updated: 2026-12-29
 
 ## What this is
 
-Everything that Commit's backend needs to run as pods, where more than one copy runs at the same time. Nothing here is
-live yet; today's server is described in [`../shared-host/`](../shared-host/README.md).
+Everything that Commit's backend needs to run as pods, where more than one copy runs at the same time. This is the production setup.
 
 | Here | What it is |
 | --- | --- |

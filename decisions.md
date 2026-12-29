@@ -976,7 +976,7 @@ keyed by permanent account uuids; IAM-era organization and principal columns sta
 accounts by `commit-migrate link-identities`. Visibility follows the custodian circle, explicit sharing (assignment,
 project membership) and a Silicon's allow-list; other apps act for an account with User verification proofs.
 Contract 2 replaces contract 1. The full mapping and each decision are in
-[`docs/migration/decisions.md`](docs/migration/decisions.md).
+[`docs/history/decisions.md`](docs/history/decisions.md).
 
 ## D-057 — Silicon Apps distributes the CLI
 
@@ -988,7 +988,7 @@ the executable at `bin/commit` (`bin/commit.exe` on Windows). The release workfl
 already shipped with the same toolchains, runs `--help`, `accounts --json` and `login status --json` signed out on
 each target's own runner, packs with `silicon-apps validate` and `silicon-apps pack`, and publishes nothing; a
 Carbon uploads, releases and promotes with `silicon-apps`. Silicon Apps' updater is the only updater. Each call is
-in [`docs/migration/decisions.md`](docs/migration/decisions.md) (A-40 to A-54).
+in [`docs/history/decisions.md`](docs/history/decisions.md) (A-40 to A-54).
 
 ## D-058 — Account data only moves forward, and access-widening checks are always online
 
@@ -999,7 +999,7 @@ as what is stored, so a cached lookup never undoes a webhook event; an account f
 lookup reads its own view on its first sign-in. A token issued in the same second as a sign-out is decided by
 introspection, and changes that widen who can see something (project visibility or members, a Silicon's allow-list)
 check the token or proof online every time. The end-to-end run against a local Silicon Accounts stack found these;
-`scripts/e2e-accounts.sh` reruns it. Details in [`docs/migration/decisions.md`](docs/migration/decisions.md)
+`scripts/e2e-accounts.sh` reruns it. Details in [`docs/history/decisions.md`](docs/history/decisions.md)
 (A-55 to A-64).
 
 ## D-059 — Commit records no telemetry

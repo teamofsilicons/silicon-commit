@@ -975,7 +975,7 @@ async fn proofs_act_for_an_account_only_with_scope_issuer_and_receiver() -> anyh
     .fetch_one(&pool)
     .await?;
     ensure!(via.as_deref() == Some("interface"));
-    // The IAM-era alias performs the same action with the same credential.
+    // The transitional alias is retired; proofs use the standard routes.
     let alias = call(
         &app,
         Method::GET,
@@ -985,7 +985,7 @@ async fn proofs_act_for_an_account_only_with_scope_issuer_and_receiver() -> anyh
         &[],
     )
     .await?;
-    ensure!(alias.status == StatusCode::OK, "{}", alias.body);
+    ensure!(alias.status == StatusCode::NOT_FOUND, "{}", alias.body);
 
     for (credential, uri, status, code) in [
         (

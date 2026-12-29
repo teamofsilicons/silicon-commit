@@ -21,7 +21,6 @@ from stand_in import FAY, GUS, HAL, JUN, PHOTO, ROBO, TEAM
 MARK = "private-" + uuid.uuid4().hex[:10]  # part of everything Fay writes; nobody else may ever read it
 PUBLIC = "public"                          # no sign-in needed
 SAME = "same"                              # the answer is the same for everybody who is signed in
-OLD_NAMES = {}                             # canonical call: the older name of the same call
 COPIES = int(os.environ.get("COPIES", "2"))
 ANSWERS = pathlib.Path("/tmp/answers.json")
 problems, covered, checks = [], set(), collections.Counter()
@@ -45,14 +44,12 @@ def check(what, reply, allowed, secret=True):
         problems.append(f"{what}: an error without a code and a message: {reply}")
 
 
-def case(name, path=None, body=None, query="", who=FAY, status=200, wrong=None, stranger=404, old=False, **headers):
+def case(name, path=None, body=None, query="", who=FAY, status=200, wrong=None, stranger=404, **headers):
     """`name` is a line of openapi.yaml such as `GET /todos/{todo_id}`, `path` fills in its parameters.
 
     wrong     what to replace for the wrong input (path, body, query, headers) and the expected status
     stranger  what Hal gets for the same call: a status, several, SAME, or what to replace and the status
     """
-    if old:
-        name = OLD_NAMES.get(name, name)
     covered.add(name)
     method, template = name.split(" ")
 
@@ -138,63 +135,61 @@ def boards():
     return first["id"]
 
 
-def todos(board, old):
+def todos(board):
     text, key = {"status": 422}, "todo_id"
     title = {"title": "Todo \u00fc \U0001f642 'quoted' \\ " + MARK, "assigned_to": GUS["id"], "board_id": board}
-    todo = case("POST /todos", body=title, status=201, old=old, wrong={"body": title | {"title": ""}, **text},
+    todo = case("POST /todos", body=title, status=201, wrong={"body": title | {"title": ""}, **text},
                 stranger={"body": {"title": "x", "assigned_to": ROBO["id"]}, "status": (403, 422)})
     check("POST /todos without a key", ask("POST", "/todos", FAY, title, idempotency_key=None), 400)
     path = {key: todo["id"]}
     bad_id = {"path": {key: "x"}, "status": 400}
-    case("GET /todos", old=old, wrong={"query": "?status=nonsense", **text}, stranger=200)
-    case("PATCH /todos/{todo_id}", path, body={"status": "in_progress"}, old=old, wrong={"body": {"status": "nonsense"}, **text})
-    seen = case("GET /todos/{todo_id}", path, old=old, wrong=bad_id)
+    case("GET /todos", wrong={"query": "?status=nonsense", **text}, stranger=200)
+    case("PATCH /todos/{todo_id}", path, body={"status": "in_progress"}, wrong={"body": {"status": "nonsense"}, **text})
+    seen = case("GET /todos/{todo_id}", path, wrong=bad_id)
     if seen.get("status") != "in_progress" or seen.get("title") != title["title"]:
         problems.append(f"the todo is not what Fay wrote: {seen}")
-    case("POST /todos/{todo_id}/notes", path, body={"body": "Note " + MARK}, status=201, old=old, wrong={"body": {"body": ""}, **text})
-    notes = case("GET /todos/{todo_id}/notes", path, old=old, wrong={"query": "?limit=x", **text})
+    case("POST /todos/{todo_id}/notes", path, body={"body": "Note " + MARK}, status=201, wrong={"body": {"body": ""}, **text})
+    notes = case("GET /todos/{todo_id}/notes", path, wrong={"query": "?limit=x", **text})
     if len(notes.get("items", [])) != 1:
         problems.append(f"expected one note: {notes}")
     # Silicons choose which changes of the todos they gave away they hear about.
     watched = ask("POST", "/todos", ROBO, {"title": "Watched " + MARK, "assigned_to": FAY["id"]}).body
     sub = "/todos/{todo_id}/notification-subscription"
     rule = {"subscription": {"scope": "specific_statuses", "statuses": ["completed"]}}
-    case("PUT " + sub, {key: watched["id"]}, body=rule, who=ROBO, old=old, if_match='"0"', stranger=(403, 404),
+    case("PUT " + sub, {key: watched["id"]}, body=rule, who=ROBO, if_match='"0"', stranger=(403, 404),
          wrong={"body": {"subscription": {"scope": "nonsense"}}, **text})
     check("PUT a subscription without a version", ask("PUT", sub.format(todo_id=watched["id"]), ROBO, rule), 428)
-    case("GET " + sub, {key: watched["id"]}, who=ROBO, old=old, stranger=(403, 404), wrong=bad_id)
-    case("DELETE /todos/{todo_id}", path, status=204, old=old, wrong=bad_id)
+    case("GET " + sub, {key: watched["id"]}, who=ROBO, stranger=(403, 404), wrong=bad_id)
+    case("DELETE /todos/{todo_id}", path, status=204, wrong=bad_id)
     check("GET a deleted todo", ask("GET", f"/todos/{todo['id']}", FAY), 404)
 
 
-def projects(board, old):
+def projects(board):
     text = {"status": 422}
     body = {"name": "Project " + MARK, "private": True, "silicon_ids": [ROBO["id"]], "carbon_ids": [GUS["id"]], "board_id": board}
-    project = case("POST /projects", body=body, status=201, old=old, wrong={"body": body | {"name": ""}, **text},
+    project = case("POST /projects", body=body, status=201, wrong={"body": body | {"name": ""}, **text},
                    stranger={"body": {"name": "x", "silicon_ids": [ROBO["id"]]}, "status": (403, 422)})
     path = {"project_id": project["id"]}
     bad_id = {"path": {"project_id": "x"}, "status": 400}
     many = {"query": "?limit=x", **text}
-    case("GET /projects", old=old, wrong={"query": "?status=nonsense", **text}, stranger=200)
-    case("PATCH /projects/{project_id}", path, body={"categories": ["Work"]}, old=old, wrong={"body": {"status": "nonsense"}, **text})
-    if case("GET /projects/{project_id}", path, old=old, wrong=bad_id).get("name") != body["name"]:
+    case("GET /projects", wrong={"query": "?status=nonsense", **text}, stranger=200)
+    case("PATCH /projects/{project_id}", path, body={"categories": ["Work"]}, wrong={"body": {"status": "nonsense"}, **text})
+    if case("GET /projects/{project_id}", path, wrong=bad_id).get("name") != body["name"]:
         problems.append("the project is not what Fay wrote")
-    diary = case("GET /projects/{project_id}/diary", path, old=old, wrong=bad_id)
+    diary = case("GET /projects/{project_id}/diary", path, wrong=bad_id)
     version = f'"{diary.get("version")}"'
-    case("PUT /projects/{project_id}/diary", path, body={"markdown": "Diary " + MARK}, old=old, if_match=version,
+    case("PUT /projects/{project_id}/diary", path, body={"markdown": "Diary " + MARK}, if_match=version,
          wrong={"body": {"markdown": 5}, **text})
     check("PUT a diary without a version", ask("PUT", f"/projects/{project['id']}/diary", FAY, {"markdown": "x"}), 428)
     check("PUT a diary over a newer one", ask("PUT", f"/projects/{project['id']}/diary", FAY, {"markdown": "x"}, if_match=version), 409)
-    task = case("POST /projects/{project_id}/tasks", path, body={"title": "Task " + MARK}, status=201, old=old,
-                wrong={"body": {"title": ""}, **text})
+    task = case("POST /projects/{project_id}/tasks", path, body={"title": "Task " + MARK}, status=201, wrong={"body": {"title": ""}, **text})
     one = path | {"task_id": task["id"]}
     bad_task = {"path": path | {"task_id": "x"}, "status": 400}
-    case("POST /projects/{project_id}/tasks/{task_id}/claim", one, old=old, wrong=bad_task)
+    case("POST /projects/{project_id}/tasks/{task_id}/claim", one, wrong=bad_task)
     check("claim a task a second time", ask("POST", f"/projects/{project['id']}/tasks/{task['id']}/claim", GUS), 409)
-    case("PATCH /projects/{project_id}/tasks/{task_id}", one, body={"status": "in_progress"}, old=old,
-         wrong={"body": {"status": "nonsense"}, **text})
-    case("GET /projects/{project_id}/tasks", path, old=old, wrong=many)
-    case("DELETE /projects/{project_id}/tasks/{task_id}", one, status=204, old=old, wrong=bad_task)
+    case("PATCH /projects/{project_id}/tasks/{task_id}", one, body={"status": "in_progress"}, wrong={"body": {"status": "nonsense"}, **text})
+    case("GET /projects/{project_id}/tasks", path, wrong=many)
+    case("DELETE /projects/{project_id}/tasks/{task_id}", one, status=204, wrong=bad_task)
     linked = ask("POST", "/todos", FAY, {"title": "Linked " + MARK, "assigned_to": FAY["id"]}).body
     link = {"todo_ids": [linked["id"]], "project_ids": [project["id"]]}
     case("PUT /project-links", body=link, wrong={"body": link | {"todo_ids": []}, **text}, stranger=(403, 404))
@@ -204,9 +199,9 @@ def projects(board, old):
     check("GET /work without a board, by somebody else", ask("GET", "/work", HAL), 200)
     entry = {"title": "Entry " + MARK, "description": "More " + MARK}
     nothing = {"body": entry | {"title": ""}, **text}
-    case("POST /projects/{project_id}/blockers", path, body=entry | {"status": "open"}, status=201, old=old, wrong=nothing)
-    case("POST /projects/{project_id}/updates", path, body=entry, status=201, old=old, wrong=nothing)
-    case("POST /projects/{project_id}/completion", path, body=entry, status=201, old=old, wrong=nothing)
+    case("POST /projects/{project_id}/blockers", path, body=entry | {"status": "open"}, status=201, wrong=nothing)
+    case("POST /projects/{project_id}/updates", path, body=entry, status=201, wrong=nothing)
+    case("POST /projects/{project_id}/completion", path, body=entry, status=201, wrong=nothing)
     entries = case("GET /projects/{project_id}/entries", path, wrong=many)
     if len(entries.get("items", [])) != 3:
         problems.append(f"expected three entries: {entries}")
@@ -216,14 +211,14 @@ def projects(board, old):
     check("GET a version that never was", ask("GET", f"/projects/{project['id']}/versions/9999", FAY), 404)
 
 
-def notifications(old):
+def notifications():
     settings = {"webhook_url": "https://hook.test/robo", "todo_list_subscription": {"scope": "any_update"}}
     version = ask("GET", "/notification-settings", ROBO).headers.get("etag")
     by_custodian = "?silicon=" + ROBO["id"]
-    case("PUT /notification-settings", body=settings, query=by_custodian, old=old, if_match=version, stranger=403,
+    case("PUT /notification-settings", body=settings, query=by_custodian, if_match=version, stranger=403,
          wrong={"body": settings | {"webhook_url": "http://hook.test/robo"}, "status": 422})
     check("PUT /notification-settings without a version", ask("PUT", "/notification-settings", ROBO, settings), 428)
-    seen = case("GET /notification-settings", query=by_custodian, old=old, stranger=403, wrong={"query": "", "status": 422})
+    seen = case("GET /notification-settings", query=by_custodian, stranger=403, wrong={"query": "", "status": 422})
     if seen.get("webhook_url") != settings["webhook_url"]:
         problems.append(f"the notification settings are not what Fay saved: {seen}")
 
@@ -386,7 +381,7 @@ def accounts_webhook():
 
 def edges():
     """What every call shares: health, unknown addresses, wrong methods, broken and too large bodies."""
-    for path, status in (("/healthz", 200), ("/readyz", 200), ("/openapi.yaml", 200), ("/interface", 200), ("/nothing", 404)):
+    for path, status in (("/healthz", 200), ("/readyz", 200), ("/openapi.yaml", 404), ("/interface", 404), ("/nothing", 404)):
         check(path, send("commit-pods-api-1", "GET", path, {}), status)
     check("an unknown call", ask("GET", "/nothing", FAY), 404)
     check("a wrong method", ask("DELETE", "/todos", FAY), 405)
@@ -490,26 +485,18 @@ if __name__ == "__main__":
     if len(sys.argv) > 1:
         globals()[sys.argv[1]]()
         finish(sys.argv[1])
-    document = yaml.safe_load(send("commit-pods-api-1", "GET", "/openapi.yaml", {}).raw)
-    names = [f"{method.upper()} {path}" for path, methods in document["paths"].items() for method in methods]
-    verbs = {"list": "", "create": "", "read": "", "update": "", "delete": ""}
-    for name in names:
-        method, path = name.split(" ")
-        if path.startswith("/obo/"):
-            *parts, verb = path.removeprefix("/obo").split("/")
-            assert verb in verbs, name
-            OLD_NAMES[f"{method} {'/'.join(parts)}"] = name
+    document = yaml.safe_load(send("commit-pods-api-1", "GET", "/api/v1/openapi.yaml", {}).raw)
     steps = [("calls without a sign-in", without_sign_in), ("account, contacts and people", account_and_people),
-             ("notification settings", lambda: [notifications(old) for old in (False, True)])]
+             ("notification settings", notifications)]
     board = None
 
-    def product(old):
+    def product():
         global board
         board = board or boards()
-        todos(board, old)
-        projects(board, old)
+        todos(board)
+        projects(board)
 
-    steps += [("boards, todos and projects", lambda: product(False)), ("the same with the older names", lambda: product(True)),
+    steps += [("boards, todos and projects", product),
               ("every value to choose from", lambda: choices(board)), ("proofs of other apps", proofs),
               ("messages from Silicon Accounts", accounts_webhook), ("edges", edges), ("webhooks and emails", deliveries)]
     for title, step in steps:

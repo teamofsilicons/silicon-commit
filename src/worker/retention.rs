@@ -155,9 +155,6 @@ pub async fn run_cycle(
     policy: RetentionPolicy,
     stopping: &Stopping,
 ) -> anyhow::Result<RetentionCycleReport> {
-    sqlx::query("SELECT commit.sunset_idle_contracts()")
-        .execute(pool)
-        .await?;
     let mut totals = RetentionReport::default();
 
     for pass in 1..=MAX_PASSES_PER_CYCLE {
