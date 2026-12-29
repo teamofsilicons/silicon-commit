@@ -1,0 +1,7 @@
+app = "commit"
+crate = "silicon-commit-cli"
+targets = ["linux-x86_64", "linux-aarch64", "windows-x86_64", "windows-aarch64", "macos-x86_64", "macos-aarch64"]
+code = ["cli/src", "cli/docs", "cli/Cargo.toml", "client/src", "client/Cargo.toml", "packaging"]
+crates = ["silicon-commit-client", "silicon-commit-cli"]
+# release.yml starts each binary on its target and the packer checks its discovery receipt.
+checked_in_build = true

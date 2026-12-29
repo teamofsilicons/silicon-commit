@@ -41,5 +41,18 @@ for t in scripts/test_*.py; do python3 "$t"; done
 
 - Packing needs `silicon-apps` 0.2 on `PATH`, or `SILICON_APPS` set to its path.
 - `dev-accounts-stop.sh` puts the webhook address at the local Accounts back; `--keep-webhook` leaves it.
-- GitHub's `release` workflow builds and packs all six kinds of machine. A Carbon uploads them:
+- GitHub's `release` workflow builds and packs all six kinds of machine. The staging workflow keeps them for main:
   [releases](../docs/RELEASES.md).
+
+For the browser tests, CI points `SILICON_ORGANIZATIONS_BACKEND_URL` and `SILICON_CONTACTS_BACKEND_URL`
+at a loopback stand-in. The development script only accepts local overrides.
+
+## Local proof scopes
+
+The development stack lets its test interface use these actions by default. Production requires its own explicit grants.
+
+```text
+commit.todos.list commit.todos.create commit.todos.read commit.todos.update commit.todos.delete
+commit.todo_notes.list commit.todo_notes.create commit.projects.list commit.projects.read commit.projects.update
+commit.project_tasks.list commit.project_tasks.create commit.project_tasks.update commit.project_tasks.claim
+```

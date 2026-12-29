@@ -48,10 +48,9 @@ class Configuration(unittest.TestCase):
         with self.assertRaisesRegex(dev_accounts.Failure, "commit_"):
             dev_accounts.ensure_database(cfg, fresh=True)
 
-    def test_the_default_proof_issuers_match_the_cutover_runbook(self):
-        runbook = (HERE.parent / "docs" / "migration" / "cutover.md").read_text()
-        block = runbook[runbook.index('COMMIT_PROOF_ISSUERS=$(printf'):]
-        block = block[:block.index("| sed")]
+    def test_the_default_proof_issuers_match_the_local_guide(self):
+        guide = (HERE / "README.md").read_text()
+        block = guide.split("## Local proof scopes", 1)[1].split("## ", 1)[0]
         listed = re.findall(r"commit\.[a-z_]+\.[a-z_]+", block)
         self.assertEqual(listed, list(dev_accounts.INTERFACE_ACTIONS))
         self.assertEqual(config()["proof_issuers"],
@@ -59,6 +58,14 @@ class Configuration(unittest.TestCase):
 
 
 class ServiceEnvironment(unittest.TestCase):
+    def test_browser_dependencies_are_local(self):
+        key = "SILICON_ORGANIZATIONS_BACKEND_URL"
+        with mock.patch.dict(os.environ, {**BASE_ENV, key: "http://127.0.0.1:4142"}, clear=True):
+            self.assertEqual(dev_accounts.service_env(config(), "fixture")[key], "http://127.0.0.1:4142")
+        with mock.patch.dict(os.environ, {**BASE_ENV, key: "https://example.com"}, clear=True):
+            with self.assertRaises(dev_accounts.Failure):
+                dev_accounts.service_env(config(), "fixture")
+
     def test_live_mail_keys_never_reach_the_service(self):
         cfg = config(COMMIT_POSTMARK_SERVER_TOKEN="live-postmark")
         with mock.patch.dict(os.environ, {**BASE_ENV, "COMMIT_POSTMARK_SERVER_TOKEN": "live-postmark"}, clear=True):

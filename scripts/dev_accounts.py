@@ -244,6 +244,9 @@ def service_env(cfg, webhook_secret, migrator=False):
         "COMMIT_APP_SECRET": cfg["app_secret"],
         "COMMIT_PROOF_ISSUERS": cfg["proof_issuers"],
     })
+    for name in ("SILICON_CONTACTS_BACKEND_URL", "SILICON_ORGANIZATIONS_BACKEND_URL"):
+        if os.environ.get(name):
+            env[name] = loopback_url(name, os.environ[name])
     if webhook_secret:
         env["COMMIT_ACCOUNTS_WEBHOOK_SECRET"] = webhook_secret
     return env

@@ -1,6 +1,6 @@
 import {mkdirSync,readFileSync} from "node:fs";
 import {expect,test} from "@playwright/test";
-import {accountsSession,runAccounts,sessionOf,signIn,sameOrigin,BASE,ACCOUNTS} from "./support";
+import {accountsSession,runAccounts,sessionOf,signIn,sameOrigin,BASE,ACCOUNTS,ACCOUNTS_BACKEND} from "./support";
 
 test("todos, shared projects, tasks, diary conflicts, history and notifications use the real service",async({browser})=>{
  test.setTimeout(180000);
@@ -40,7 +40,9 @@ test("todos, shared projects, tasks, diary conflicts, history and notifications 
 
 test("a custodian manages a real Silicon allow-list and notification subscriptions",async({browser})=>{
  const context=await accountsSession(browser,"carbon",{reducedMotion:"reduce"});const page=await context.newPage();await signIn(page,runAccounts().carbon.email,"/silicons");
- const created=await context.request.post(`${ACCOUNTS}/v1/me/silicons`,{headers:{Origin:ACCOUNTS,"Idempotency-Key":crypto.randomUUID()},data:{id:`si:commit-browser-${Date.now()}`,display_name:"Release assistant"}});expect(created.status()).toBe(201);const identity=await created.json();const silicon=identity.silicon;
+ // Match the Accounts cookie host, just like its own browser client.
+ const backend = ACCOUNTS_BACKEND.replace("//127.0.0.1:", "//localhost:");
+ const created=await context.request.post(`${backend}/v1/me/silicons`,{headers:{Origin:ACCOUNTS,"Idempotency-Key":crypto.randomUUID()},data:{id:`si:commit-browser-${Date.now()}`,display_name:"Release assistant"}});expect(created.status()).toBe(201);const identity=await created.json();const silicon=identity.silicon;
  const stack=JSON.parse(readFileSync(process.env.TEST_STACK_JSON!,"utf8"));
  const first=await fetch(`${stack.accounts_api_url}/v1/silicons/login`,{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({id:silicon.id,stk:identity.stk})});expect(first.status).toBe(200);const firstToken=(await first.json()).access_token;
  const short=await fetch(`${stack.accounts_api_url}/v1/me/short-lived-tokens`,{method:"POST",headers:{"content-type":"application/json",authorization:`Bearer ${firstToken}`},body:JSON.stringify({app_id:"commit"})});expect(short.status).toBe(201);const slt=(await short.json()).slt;

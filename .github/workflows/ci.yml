@@ -176,3 +176,73 @@ jobs:
       - run: >-
           for script in scripts/package-apps.sh scripts/build-release-macos.sh docs/install.sh
           scripts/dev-accounts.sh scripts/dev-accounts-stop.sh scripts/e2e-accounts.sh; do bash -n "$script"; done
+
+  browser:
+    if: ${{ !github.event.pull_request.draft }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      CARGO_PROFILE_DEV_DEBUG: '0'
+      NEXT_TELEMETRY_DISABLED: '1'
+      PG_BIN: /usr/lib/postgresql/16/bin
+      ACCOUNTS_PGPORT: '5460'
+      ACCOUNTS_PORT: '9590'
+      ACCOUNTS_API_PORT: '9589'
+      MOCK_OIDC_PORT: '9591'
+      MOCK_MESSAGING_PORT: '9592'
+      FAKE_APPS_PORT: '9593'
+      MOCK_IRIS_PORT: '9594'
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          path: commit
+          persist-credentials: false
+      - uses: actions/checkout@v7
+        with:
+          repository: teamofsilicons/silicon-accounts
+          ref: 7a7444816b14c979defc38bae89a60627415e6a2
+          path: accounts
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: 1.101.0
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: |
+            accounts
+            commit
+      - uses: pnpm/action-setup@v6
+        with:
+          version: 10.33.0
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - run: |
+          pnpm -C commit/web install --frozen-lockfile
+          pnpm -C commit/web exec playwright install --with-deps chromium
+          pnpm -C accounts/testkit install --frozen-lockfile
+          pnpm -C accounts/web install --frozen-lockfile
+      - name: Start the Accounts testkit with Commit's local callback
+        working-directory: accounts
+        run: |
+          stack="$RUNNER_TEMP/commit-stack.json"
+          jq '(.apps[] | select(.app_id=="commit").signin_defaults.redirect_uris) += ["http://127.0.0.1:4140/auth/callback"]' \
+            testkit/fake-apps.json > "$RUNNER_TEMP/apps.json"
+          mv "$RUNNER_TEMP/apps.json" testkit/fake-apps.json
+          jq -e '.apps[] | select(.app_id=="commit") | {
+            accounts_public_url:"http://localhost:9590", accounts_api_url:"http://127.0.0.1:9589",
+            apps:{commit:{app_secret:.secret,webhook_secret_seeded:.webhook_secret}}}' testkit/fake-apps.json > "$stack"
+          echo "TEST_STACK_JSON=$stack" >> "$GITHUB_ENV"
+          echo "COMMIT_TEST_STACK=$stack" >> "$GITHUB_ENV"
+          scripts/dev.sh --detach --prod --developer=off
+      - name: Exercise the website against Commit and Accounts
+        working-directory: commit
+        env:
+          SILICON_ORGANIZATIONS_BACKEND_URL: http://127.0.0.1:4142
+          SILICON_CONTACTS_BACKEND_URL: http://127.0.0.1:4142
+        run: |
+          python3 tests/e2e/organizations.py &
+          stand_in=$!
+          trap 'kill "$stand_in"; scripts/dev-accounts-stop.sh' EXIT
+          scripts/dev-accounts.sh --build
+          pnpm -C web test:e2e

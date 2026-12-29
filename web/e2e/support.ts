@@ -47,7 +47,7 @@ async function requestCode(page: Page, email: string): Promise<string> {
   for (let attempt = 0; attempt < 3; attempt++) {
     const after = await lastSeq();
     await page.getByRole("button", { name: "Continue", exact: true }).click();
-    const codeStep = page.getByRole("group", { name: /^Code from the/ }).first();
+    const codeStep = page.getByRole("group", { name: /^Enter 6-digit code/ }).first();
     const waiting = page.getByRole("button", { name: /^Try again in \d+:\d\d$/ });
     const outcome = await Promise.race([
       codeStep.waitFor({ timeout: 30_000 }).then(() => "code" as const),
