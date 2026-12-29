@@ -3,7 +3,7 @@
  * They never throw: a server without its environment still answers its public files (the boot check and proxy.ts
  * report the missing settings), with this machine's address in place of SILICON_COMMIT_URL.
  */
-import { ACCOUNTS_URL, COMMIT_API_PATH, COMMIT_BACKEND_URL } from "../endpoints";
+import { ACCOUNTS_URL, COMMIT_BACKEND_URL } from "../endpoints";
 import { accountsPages } from "./accounts-pages";
 import { serverEnv } from "./env";
 
@@ -30,9 +30,9 @@ export async function accountsOrigin(): Promise<string> {
 export function publicApi(): string {
   try {
     const { appApiUrl } = serverEnv();
-    if (appApiUrl.startsWith("https://")) return appApiUrl;
+    if (appApiUrl.startsWith("https://")) return new URL(appApiUrl).origin;
   } catch {
     // The hosted backend below.
   }
-  return `${COMMIT_BACKEND_URL}${COMMIT_API_PATH}`;
+  return COMMIT_BACKEND_URL;
 }

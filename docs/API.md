@@ -50,12 +50,12 @@ Below, the accounts *close to* a Carbon are the Silicons it looks after; the acc
 custodian and the custodian's other Silicons.
 
 - **Todos** are visible to their owner (who created them), their assignee, the accounts close to either, and whoever
-  can read their project. The owner (or its custodian) changes content and deletes; the assignee (or its custodian) may also
+  can read their board or any linked project. The owner (or its custodian) changes content and deletes; the assignee (or its custodian) may also
   change the status. `GET /todos?view=assigned_to_me|delegated_by_me|all`.
 - **Projects** are visible to their owner and the accounts close to it, to their members and to the custodians of
-  member Silicons;
-  `private: true` limits them to members (and those custodians). Members (and custodians of member Silicons) change
-  them; other readers get 403 `project_not_writable`.
+  member Silicons. `private: true` removes access based solely on being close to the owner. Explicit member,
+  team and board grants still apply. A board grant extends to its descendants. Members, custodians of member
+  Silicons and people with team or board access can change a project; other readers get 403 `project_not_writable`.
 - **Silicons are not open to the world**: a Silicon takes todos and project invitations only from the accounts
   close to it and from
   accounts on its allow-list, otherwise 403 `silicon_not_reachable`. The Silicon or its custodian manages the list:

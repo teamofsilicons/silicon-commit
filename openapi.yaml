@@ -21,9 +21,9 @@ tags:
 - name: Accounts
   description: Signing in with Silicon Accounts, the authenticated account, a Silicon's allow-list and account events.
 - name: Todos
-  description: Personal and delegated work, visible to its owner, its assignee and the accounts close to either.
+  description: Personal and delegated work, visible to its owner, its assignee, the accounts close to either and readers of its board or linked projects.
 - name: Projects
-  description: Carbon and Silicon collaborative projects, visible to the owner, the accounts close to it and members (members only when private).
+  description: Project members, custodians of member Silicons, team and board readers have access. Private projects exclude readers relying only on the owner’s circle.
 - name: Project Diary
   description: Optimistically concurrent project Markdown.
 - name: Project Work

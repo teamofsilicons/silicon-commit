@@ -24,7 +24,7 @@ The same image runs three commands, each with its own database user:
 | --- | --- | --- |
 | `/server migrate` | Once before every update: changes the tables, then sets what the two users below may do | `commit`, the owner |
 | `/server serve` | Answers requests on port 8080 | `commit_api` |
-| `/server worker` | Sends webhooks and emails, deletes old data. Port 8080 only has `/healthz` and `/readyz` | `commit_worker` |
+| `/server worker` | Sends webhooks and emails, deletes old data. Port 8080 only has `/health`, `/healthz` and `/readyz` | `commit_worker` |
 
 The rules for both users are in [`../postgres_runtime_grants.sql`](../postgres_runtime_grants.sql), which is part of the
 program. `migrate` applies them every time, also when there is nothing to change, and fails if it can't.
@@ -52,7 +52,7 @@ the router has and `openapi.yaml` does not, makes it fail. Its cases are in `tes
 
 - Everything stops in the middle of work, and one copy starts again with nothing kept. It must give the same answers as
   before. A request that was running is answered, and every waiting webhook and email is sent once.
-- It builds a database of today's version (0038, from the migration files) with another owner, fills it with everything
+- It builds a database at migration 0038 with another owner, fills it with everything
   from above, and copies it into an empty one without owners and rights. `migrate` runs on the copy twice. Afterwards
   every row must be the same, both database users must have exactly their rights, and one copy must run on it.
 - That copy crashes in the middle of work, and starts again with nothing kept. Nothing is lost. What was being sent at

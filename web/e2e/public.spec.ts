@@ -55,7 +55,9 @@ test("the public files answer for crawlers and Silicons", async ({ request }) =>
   expect(await sitemap.text()).toContain(`<loc>${BASE}/</loc>`);
 
   const llms = await request.get("/llms.txt");
-  expect(await llms.text()).toMatch(new RegExp(`^# ${appConfig.name}\\n\\n> `));
+  const guide = await llms.text();
+  expect(guide).toContain("https://backend.commit.teamofsilicons.com/v1/openapi.yaml");
+  expect(guide).toMatch(new RegExp(`^# ${appConfig.name}\\n\\n> `));
 
   const manifest = await request.get("/manifest.webmanifest");
   expect((await manifest.json()).name).toBe(appConfig.name);

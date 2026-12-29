@@ -94,7 +94,7 @@ make test
 - `GET /health` and `GET /healthz` return plain `ok`. `/healthz` retains JSON for installed clients sending `X-Commit-Supported-Versions`.
 - `GET /readyz` checks the replica's PostgreSQL dependency. Required adapter
   configuration is validated before startup; remote availability is monitored
-  at the deployment and worker layers. Both probes remain outside product
+  at the deployment and worker layers. These probes remain outside product
   request admission and timeout middleware, so a saturated API replica can
   still be observed accurately.
 - `GET /v1/version` reports the service build version.
@@ -112,7 +112,8 @@ make test
 - Todos are visible to their owner and assignee, to the accounts close to either
   (for a Carbon, the Silicons it looks after; for a Silicon, its custodian and the
   custodian's other Silicons) and to readers of their project or board; projects to the
-  owner, the accounts close to it and their members (members only when private).
+  owner, the accounts close to it and their members. Private projects exclude readers
+  whose only access comes from being close to the owner.
   Projects and boards can also be shared with a team from Silicon Organizations.
   A custodian manages its Silicons' work as itself. A Silicon takes work only from
   the accounts close to it and from accounts it allowed.
@@ -239,4 +240,6 @@ replicas, then apply `deploy/postgres_runtime_grants.sql` before starting the
 new runtime version (`/server migrate` does both). API startup never mutates the
 schema.
 
-Production runs as pods. See [deployment](deploy/README.md) and [migration decisions](docs/history/decisions.md).
+Production runs as pods. `staging` stores a tested image; `main` promotes it when `SILICON_DEPLOYS=on`.
+The website follows on `website`. Bug reports are saved even without `COMMIT_REPORT_RECIPIENTS`;
+set this private list to also queue email. See [deployment](deploy/README.md) and [migration decisions](docs/history/decisions.md).
