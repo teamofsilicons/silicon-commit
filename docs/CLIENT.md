@@ -12,7 +12,7 @@ cargo add silicon-commit-client
 
 ## Call the API
 
-Build a client from the API origin (or the origin followed by `/api`) and attach a Silicon Accounts access
+Build a client from the API origin (or the origin followed by `/api/v1`) and attach a Silicon Accounts access
 token issued to Commit (app id `commit`):
 
 ```rust,ignore

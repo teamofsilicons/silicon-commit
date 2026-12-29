@@ -193,7 +193,7 @@ mod tests {
             ResponseTemplate::new(200).set_body_json(json!({
                 "issuer": "https://accounts.example.org",
                 "authorization_endpoint": "https://sign-in.example.org/authorize",
-                "token_endpoint": "https://backend.example.org/oauth/token",
+                "token_endpoint": "https://backend.example.org/v1/oauth/token",
             })),
             1,
         )

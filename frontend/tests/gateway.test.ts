@@ -76,7 +76,7 @@ function gateway(
 }
 test("single-organization token login keeps tokens encrypted, HttpOnly, and out of browser JSON", async () => {
   const g = gateway((u, i) => {
-    assert.equal(u.pathname, "/api/auth/login");
+    assert.equal(u.pathname, "/api/v1/auth/login");
     assert.deepEqual(JSON.parse(i.body as string), { slt: "fixture" });
     assert.equal(new Headers(i.headers).has("x-org-id"), false);
     return Response.json(tokens);
@@ -153,7 +153,7 @@ test("cookies cannot be tampered with or reused across testing scopes", async ()
 test("proxy injects scoped credentials, preserves concurrency headers, and ignores caller bearer", async () => {
   const g = gateway((u, i) => {
     const h = new Headers(i.headers);
-    assert.equal(u.pathname, "/api/projects/p/diary");
+    assert.equal(u.pathname, "/api/v1/projects/p/diary");
     assert.equal(h.get("authorization"), "Bearer private-access");
     assert.equal(h.get("x-testing-environment-key"), "a".repeat(32));
     assert.equal(h.get("if-match"), '"8"');
@@ -227,7 +227,7 @@ test("unscoped IAM redirect binds callback to a browser state and fixed origin",
         org_id: tokens.org_id,
         actor: { type: "carbon", id: "person" },
       });
-    assert.equal(u.pathname, "/api/auth/login");
+    assert.equal(u.pathname, "/api/v1/auth/login");
     assert.deepEqual(JSON.parse(i.body as string), { slt: "fixture" });
     assert.equal(new Headers(i.headers).has("x-org-id"), false);
     return Response.json({
@@ -361,7 +361,7 @@ test("organization discovery uses the session bearer without caller organization
   let calls = 0;
   const g = gateway((u, i) => {
     calls++;
-    assert.equal(u.pathname, "/api/auth/organizations");
+    assert.equal(u.pathname, "/api/v1/auth/organizations");
     assert.equal(i.method, "GET");
     const h = new Headers(i.headers);
     assert.equal(h.get("authorization"), "Bearer private-access");
@@ -387,7 +387,7 @@ test("automatic sandbox selection encrypts its secret and never replaces product
   let calls = 0;
   const g = gateway((url, init) => {
     calls++;
-    assert.equal(url.pathname, "/api/testing-context");
+    assert.equal(url.pathname, "/api/v1/testing-context");
     assert.equal(new Headers(init.headers).get("x-testing-app-secret"), key);
     return Response.json({
       testing: true,

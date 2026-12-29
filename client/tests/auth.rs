@@ -39,7 +39,7 @@ fn device_authorization(interval: u64) -> ResponseTemplate {
 
 async fn mount_poll(server: &MockServer, response: ResponseTemplate) {
     Mock::given(method("POST"))
-        .and(path("/oauth/token"))
+        .and(path("/v1/oauth/token"))
         .and(body_string_contains(
             "grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Adevice_code",
         ))
@@ -56,7 +56,7 @@ async fn mount_poll(server: &MockServer, response: ResponseTemplate) {
 async fn device_sign_in_uses_commits_client_id_and_waits_for_approval() -> TestResult {
     let server = MockServer::start().await;
     Mock::given(method("POST"))
-        .and(path("/device/authorize"))
+        .and(path("/v1/device/authorize"))
         .and(|r: &wiremock::Request| {
             let body: Value = serde_json::from_slice(&r.body).unwrap_or_default();
             body["client_id"] == "commit"
@@ -116,7 +116,7 @@ async fn device_sign_in_uses_commits_client_id_and_waits_for_approval() -> TestR
 async fn device_polls_map_every_answer_and_waiting_ends_on_denial_or_expiry() -> TestResult {
     let server = MockServer::start().await;
     Mock::given(method("POST"))
-        .and(path("/device/authorize"))
+        .and(path("/v1/device/authorize"))
         .respond_with(device_authorization(1))
         .mount(&server)
         .await;
@@ -173,7 +173,7 @@ async fn device_polls_map_every_answer_and_waiting_ends_on_denial_or_expiry() ->
 async fn slt_exchange_sends_the_client_id_alone_and_explains_refusals() -> TestResult {
     let server = MockServer::start().await;
     Mock::given(method("POST"))
-        .and(path("/oauth/token"))
+        .and(path("/v1/oauth/token"))
         .and(body_string_contains(
             "grant_type=urn%3Asilicon%3Aparams%3Aoauth%3Agrant-type%3Aslt",
         ))
@@ -217,7 +217,7 @@ async fn slt_exchange_sends_the_client_id_alone_and_explains_refusals() -> TestR
     ];
     for (slt, description, _) in &refusals {
         Mock::given(method("POST"))
-            .and(path("/oauth/token"))
+            .and(path("/v1/oauth/token"))
             .and(body_string_contains(format!("slt={slt}")))
             .respond_with(
                 oauth_error("invalid_grant", description).insert_header("x-request-id", "req-slt"),
@@ -269,7 +269,7 @@ async fn slt_exchange_sends_the_client_id_alone_and_explains_refusals() -> TestR
 async fn refresh_rotates_with_the_client_id_and_reuse_is_a_refusal() -> TestResult {
     let server = MockServer::start().await;
     Mock::given(method("POST"))
-        .and(path("/oauth/token"))
+        .and(path("/v1/oauth/token"))
         .and(body_string_contains("grant_type=refresh_token"))
         .and(body_string_contains("refresh_token=sar_old"))
         .and(body_string_contains("client_id=commit"))
@@ -281,7 +281,7 @@ async fn refresh_rotates_with_the_client_id_and_reuse_is_a_refusal() -> TestResu
         .mount(&server)
         .await;
     Mock::given(method("POST"))
-        .and(path("/oauth/token"))
+        .and(path("/v1/oauth/token"))
         .and(body_string_contains("refresh_token=sar_used"))
         .respond_with(oauth_error("invalid_grant", "The sign-in this refresh token belongs to was revoked at 2026-10-10T00:00:00.000Z (refresh_token_reuse); sign in again."))
         .mount(&server)
@@ -306,7 +306,7 @@ async fn refresh_rotates_with_the_client_id_and_reuse_is_a_refusal() -> TestResu
 async fn revoke_posts_the_token_with_the_client_id() -> TestResult {
     let server = MockServer::start().await;
     Mock::given(method("POST"))
-        .and(path("/oauth/revoke"))
+        .and(path("/v1/oauth/revoke"))
         .and(body_string_contains("token=sar_live"))
         .and(body_string_contains("token_type_hint=refresh_token"))
         .and(body_string_contains("client_id=commit"))
@@ -315,7 +315,7 @@ async fn revoke_posts_the_token_with_the_client_id() -> TestResult {
         .mount(&server)
         .await;
     Mock::given(method("POST"))
-        .and(path("/oauth/revoke"))
+        .and(path("/v1/oauth/revoke"))
         .and(body_string_contains("token=sar_gone"))
         .respond_with(ResponseTemplate::new(200).set_body_json(
             json!({"revoked":false,"message":"Nothing was revoked: unknown token."}),
@@ -323,7 +323,7 @@ async fn revoke_posts_the_token_with_the_client_id() -> TestResult {
         .mount(&server)
         .await;
     Mock::given(method("POST"))
-        .and(path("/oauth/revoke"))
+        .and(path("/v1/oauth/revoke"))
         .and(body_string_contains("token=sar_down"))
         .respond_with(ResponseTemplate::new(503).set_body_string("upstream down"))
         .mount(&server)

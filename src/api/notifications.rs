@@ -43,7 +43,7 @@ impl SiliconQuery {
     }
 }
 
-/// `GET /api/notification-settings[?silicon=si:…]`.
+/// `GET /api/v1/notification-settings[?silicon=si:…]`.
 pub(crate) async fn get_settings(
     State(state): State<AppState>,
     headers: HeaderMap,
@@ -60,7 +60,7 @@ pub(crate) async fn get_settings(
     versioned_response(settings.version, settings)
 }
 
-/// `PUT /api/notification-settings[?silicon=si:…]`.
+/// `PUT /api/v1/notification-settings[?silicon=si:…]`.
 pub(crate) async fn replace_settings(
     State(state): State<AppState>,
     headers: HeaderMap,
@@ -86,7 +86,7 @@ pub(crate) async fn replace_settings(
     versioned_response(settings.version, settings)
 }
 
-/// `GET /api/todos/{todo_id}/notification-subscription`.
+/// `GET /api/v1/todos/{todo_id}/notification-subscription`.
 pub(crate) async fn get_todo_subscription(
     State(state): State<AppState>,
     headers: HeaderMap,
@@ -103,7 +103,7 @@ pub(crate) async fn get_todo_subscription(
     versioned_response(subscription.version, subscription)
 }
 
-/// `PUT /api/todos/{todo_id}/notification-subscription`.
+/// `PUT /api/v1/todos/{todo_id}/notification-subscription`.
 pub(crate) async fn replace_todo_subscription(
     State(state): State<AppState>,
     headers: HeaderMap,

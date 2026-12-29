@@ -13,7 +13,7 @@ Words in CAPITALS are for you to fill in.
 
 ## 1. Choose the commit
 
-- `OLD` is the commit that runs now: `commit` in `https://backend.commit.teamofsilicons.com/api/version`. Write it down.
+- `OLD` is the commit that runs now: `commit` in `https://backend.commit.teamofsilicons.com/api/v1/version`. Write it down.
   Only for the release that changes the addresses it is still on `api.commit.teamofsilicons.com`.
 - `NEW` is a commit on `main` for which every job of the `ci` workflow passed. Cancelled is not passed: a new merge
   stops the run of the one before. The workflow in step 2 runs no tests.
@@ -95,7 +95,7 @@ Webhooks and emails that are waiting stay in the database and go out afterwards.
 ```sh
 curl -fsS https://backend.commit.teamofsilicons.com/healthz           # {"status":"ok"}
 curl -fsS https://backend.commit.teamofsilicons.com/readyz            # {"status":"ready"}: the database answers
-curl -fsS https://backend.commit.teamofsilicons.com/api/version    # "commit" is NEW
+curl -fsS https://backend.commit.teamofsilicons.com/api/v1/version    # "commit" is NEW
 journalctl -u commit-worker --since "10 minutes ago"              # on the machine
 ```
 
@@ -149,4 +149,4 @@ To go back, swap the two folders again.
 8. How are backups made today, who can make one, and has one ever been restored?
 9. Do the service files, the Caddyfile and `/opt/commit/bin/` on the machine match this folder's README and files? They
    were never read back.
-10. Which commit does `/api/version` report now?
+10. Which commit does `/api/v1/version` report now?

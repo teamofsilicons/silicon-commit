@@ -95,7 +95,7 @@ pub(crate) async fn ensure_reachable(
     Err(AppError::Denied {
         code: "silicon_not_reachable".into(),
         message: format!(
-            "{field}: {silicon} only takes work and invitations from its custodian, the Silicons with the same custodian, and accounts it allowed. Ask {silicon} or its custodian to allow {caller}: PUT /api/silicons/{silicon}/allowed-accounts/{caller}.",
+            "{field}: {silicon} only takes work and invitations from its custodian, the Silicons with the same custodian, and accounts it allowed. Ask {silicon} or its custodian to allow {caller}: PUT /api/v1/silicons/{silicon}/allowed-accounts/{caller}.",
             silicon = display_id(target),
             caller = display_id(&caller.actor),
         ),
@@ -166,7 +166,7 @@ pub struct AccountService {
     audit_retention: Duration,
 }
 
-/// `GET /api/me`.
+/// `GET /api/v1/me`.
 #[derive(Clone, Debug, Serialize)]
 pub struct MeView {
     /// Always true: the request authenticated.

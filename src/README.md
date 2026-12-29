@@ -6,7 +6,7 @@ Last updated: 2026-12-26
 
 The backend of Silicon Commit: todos, projects, boards, notifications and email settings for Carbons and Silicons. The
 website's server, the `commit` CLI, the Rust client and other apps call it over HTTP. Contract:
-[`openapi.yaml`](../openapi.yaml), served at `/api/openapi.yaml`.
+[`openapi.yaml`](../openapi.yaml), served at `/api/v1/openapi.yaml`.
 
 One crate, `silicon-commit`, builds these programs from [`bin/`](bin):
 
@@ -19,7 +19,7 @@ One crate, `silicon-commit`, builds these programs from [`bin/`](bin):
 
 ## How it works
 
-A request, for example `POST /api/todos`:
+A request, for example `POST /api/v1/todos`:
 
 1. `api/mod.rs` holds every route and the limits around them: request id, body size, time limit, number of requests at
    once. `api/contracts.rs` agrees on the API contract version.
@@ -100,5 +100,5 @@ on disk. Attachments are only links: Commit stores no files. Email content waits
 - Changing a keeping time affects only new rows: each row stores its own end date.
 - A new table is closed to the API and the worker until `deploy/postgres_runtime_grants.sql` is extended and run again.
 - That file is also part of the program: `migrate` runs it when the two database users are named in its settings.
-- `/api/obo/…` are older names of the same routes, with the same sign-in rules.
+- `/api/v1/obo/…` are older names of the same routes, with the same sign-in rules.
 - A setting name that is no longer read is only a warning in the log at start.

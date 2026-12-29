@@ -94,23 +94,23 @@ def profile(who):
 
 def contacts(headers, method, path, query, body):
     saved = CONTACTS.setdefault(subject(headers)["uuid"], {})
-    if path == "/me":
+    if path == "/v1/me":
         return profile(subject(headers))
-    if path == "/relationships":
+    if path == "/v1/relationships":
         return {"items": [{"uuid": uid, "blocked": False} for uid in saved]}
-    if path == "/lookup":
+    if path == "/v1/lookup":
         return next((profile(who) for who in ACCOUNTS if query["q"][0] in (who["uuid"], who["id"])), None)
-    if path == "/contacts" and method == "POST":
+    if path == "/v1/contacts" and method == "POST":
         contact = json.loads(body)
         who = next(who for who in ACCOUNTS if who["uuid"] == contact["id"])
         saved[who["uuid"]] = {**contact, "uuid": who["uuid"], "account": profile(who), "photo_id": PHOTO, "blocked": False}
         return saved[who["uuid"]]
-    if path == "/contacts":
+    if path == "/v1/contacts":
         offset = int(query.get("offset", ["0"])[0])
         return {"items": list(saved.values())[offset:], "total": len(saved)}
-    if path.startswith("/photos/"):
+    if path.startswith("/v1/photos/"):
         return {"picture": path}
-    return saved.get(path.removeprefix("/contacts/"))
+    return saved.get(path.removeprefix("/v1/contacts/"))
 
 
 class StandIn(http.server.BaseHTTPRequestHandler):
@@ -173,20 +173,20 @@ class StandIn(http.server.BaseHTTPRequestHandler):
                     "share_targets": [{"type": "team", "id": TEAM.removeprefix("team:"), "name": "Crew", "org_id": "acme"}]}
         if path == "/.well-known/openid-configuration":
             return {"issuer": ISSUER, "authorization_endpoint": ISSUER + "/authorize",
-                    "token_endpoint": ISSUER + "/oauth/token", "jwks_uri": ISSUER + "/.well-known/jwks.json"}
+                    "token_endpoint": ISSUER + "/v1/oauth/token", "jwks_uri": ISSUER + "/.well-known/jwks.json"}
         if path == "/.well-known/jwks.json":
             public = openssl("pkey", "-in", PRIVATE / "token.key", "-pubout", "-outform", "DER")[-32:]
             return {"keys": [{"kty": "OKP", "crv": "Ed25519", "kid": "k1", "use": "sig", "alg": "EdDSA", "x": b64(public)}]}
         # It never says that a sign-in ended: a copy has to know that from Accounts' webhook alone.
-        if path == "/oauth/introspect":
+        if path == "/v1/oauth/introspect":
             time.sleep(DELAY["check"])
             return {"active": True, "client_id": "commit", "token_type": "access_token"}
         expires = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() + 300))
-        if path == "/proofs/user-verification":
+        if path == "/v1/proofs/user-verification":
             token_of = {"authorization": "Bearer " + json.loads(body)["subject_token"]}
             return {"proof_id": "prf_contacts", "kind": "user_verification", "expires_at": expires,
                     "proof_token": "sap_" + subject(token_of)["uuid"]}
-        if path == "/proofs/verify":
+        if path == "/v1/proofs/verify":
             who = next((who for who in ACCOUNTS if "sap_" + who["uuid"] in body.decode()), None)
             if not who:
                 return {"valid": False, "expires_at": None}
@@ -194,14 +194,14 @@ class StandIn(http.server.BaseHTTPRequestHandler):
                     "issuing_app": {"app_id": "interface", "name": "interface"},
                     "receiving_app": {"app_id": "commit", "name": "commit"},
                     "user": {key: who[key] for key in ("uuid", "id", "kind")}, "scopes": ["commit.todos.list"]}
-        if path == "/userinfo":
+        if path == "/v1/userinfo":
             who = subject(self.headers)
             view = {**who, "membership_id": "commit:" + who["uuid"], "display_name": who["id"], "pfp_url": "", "version": 1}
             if who["kind"] == "carbon":
                 view |= {"email": who["id"][2:] + "@example.test", "email_verified": True}
             return view
         for who in ACCOUNTS:
-            if path in ("/accounts/" + who["uuid"], "/accounts/by-id/" + who["id"]):
+            if path in ("/v1/accounts/" + who["uuid"], "/v1/accounts/by-id/" + who["id"]):
                 return profile(who)
         return None
 
