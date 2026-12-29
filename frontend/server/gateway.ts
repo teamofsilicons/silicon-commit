@@ -322,7 +322,7 @@ export function createGateway(c: Config, transport: typeof fetch = fetch) {
     { until: number; promise: Promise<Session> }
   >();
   const upstream = (path: string, init: RequestInit) =>
-    transport(new URL("/api" + path, c.upstream), {
+    transport(new URL("/api/v1" + path, c.upstream), {
       ...init,
       redirect: "manual",
       signal: AbortSignal.timeout(20000),

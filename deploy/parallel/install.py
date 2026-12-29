@@ -55,7 +55,7 @@ def make_settings(secret):
         base = {'COMMIT_ENVIRONMENT': 'production', 'COMMIT_DATABASE_MAX_CONNECTIONS': '4',
                 'COMMIT_DATABASE_MIN_CONNECTIONS': '0', 'COMMIT_LOG': 'silicon_commit=info'}
         api = {**base, **accounts, 'COMMIT_BIND_ADDR': '127.0.0.1:8081',
-               'COMMIT_PUBLIC_BASE_URL': 'https://backend.commit.teamofsilicons.com/api/',
+               'COMMIT_PUBLIC_BASE_URL': 'https://api.commit.teamofsilicons.com/api/v1/',
                'COMMIT_DATABASE_URL': dburl('commit_accounts_api')}
         worker = {**base, 'ACCOUNTS_URL': accounts['ACCOUNTS_URL'],
                   'COMMIT_DATABASE_URL': dburl('commit_accounts_worker'),
@@ -64,17 +64,17 @@ def make_settings(secret):
                     'COMMIT_MIGRATOR_DATABASE_URL': dburl('commit_accounts_migrator')}
     elif APP == 'extend':
         api = {**accounts, **shared, 'EXTEND_ENVIRONMENT': 'production',
-               'EXTEND_BIND': '0.0.0.0:8080', 'EXTEND_PUBLIC_URL': 'https://backend.extend.teamofsilicons.com',
+               'EXTEND_BIND': '0.0.0.0:8080', 'EXTEND_PUBLIC_URL': 'https://api.extend.teamofsilicons.com',
                'EXTEND_DATABASE_URL': dburl('extend_accounts_app'), 'EXTEND_DATA_DIR': '/var/lib/extend/data',
                'EXTEND_DELEGATION_ENCRYPTION_KEY': secret['data_key'], 'EXTEND_FILES_MODE': 'briefcase',
-               'EXTEND_BRIEFCASE_URL': 'https://backend.briefcase.teamofsilicons.com',
+               'EXTEND_BRIEFCASE_URL': 'https://api.briefcase.teamofsilicons.com',
                'EXTEND_BRIEFCASE_WEB_URL': 'https://briefcase.teamofsilicons.com',
                'EXTEND_LOG_FORMAT': 'json'}
         worker = None
         migrator = dict(api)
     else:
         api = {**accounts, **shared, 'DM_ENVIRONMENT': 'production',
-               'DM_BIND_ADDR': '0.0.0.0:8081', 'DM_PUBLIC_BASE_URL': 'https://backend.dm.teamofsilicons.com/api/',
+               'DM_BIND_ADDR': '0.0.0.0:8081', 'DM_PUBLIC_BASE_URL': 'https://api.dm.teamofsilicons.com/api/v1/',
                'DM_DATABASE_URL': dburl('dm_accounts_runtime'), 'DM_DATABASE_MAX_CONNECTIONS': '4',
                'DM_DATABASE_MIN_CONNECTIONS': '0', 'DM_DATA_KEY': secret['data_key'],
                'DM_TELEMETRY_ENABLED': 'false', 'DM_LOG_FILTER': 'silicon_dm=info',

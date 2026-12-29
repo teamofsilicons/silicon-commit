@@ -12,7 +12,7 @@ use crate::{
 
 use super::{AppState, auth::action, extract::StrictPath};
 
-/// `GET /api/accounts`: how to sign in to Commit (public).
+/// `GET /api/v1/accounts`: how to sign in to Commit (public).
 pub(crate) async fn metadata(State(state): State<AppState>) -> Json<Value> {
     let pages = state.accounts_url.trim_end_matches('/');
     let backend = state.accounts_backend_url.trim_end_matches('/');
@@ -21,14 +21,14 @@ pub(crate) async fn metadata(State(state): State<AppState>) -> Json<Value> {
         "accounts_url": pages,
         "accounts_backend_url": backend,
         "authorize_url": format!("{pages}/authorize"),
-        "token_url": format!("{backend}/oauth/token"),
-        "device_authorization_url": format!("{backend}/device/authorize"),
+        "token_url": format!("{backend}/v1/oauth/token"),
+        "device_authorization_url": format!("{backend}/v1/device/authorize"),
         "scopes": action::ALL,
         "credentials": ["Authorization: Bearer <Silicon Accounts access token issued to commit>", "Authorization: Proof <sap_… User verification proof>"],
     }))
 }
 
-/// `GET /api/me`: the authenticated account as Commit sees it.
+/// `GET /api/v1/me`: the authenticated account as Commit sees it.
 pub(crate) async fn me(
     State(state): State<AppState>,
     headers: HeaderMap,
@@ -56,7 +56,7 @@ fn account_id(field: &'static str, value: &str) -> Result<ActorId, AppError> {
     })
 }
 
-/// `GET /api/silicons/{silicon}/allowed-accounts`.
+/// `GET /api/v1/silicons/{silicon}/allowed-accounts`.
 pub(crate) async fn allowlist(
     State(state): State<AppState>,
     headers: HeaderMap,
@@ -69,7 +69,7 @@ pub(crate) async fn allowlist(
     state.accounts.allowlist(&actor, &silicon).await.map(Json)
 }
 
-/// `PUT /api/silicons/{silicon}/allowed-accounts/{account}`.
+/// `PUT /api/v1/silicons/{silicon}/allowed-accounts/{account}`.
 pub(crate) async fn allow(
     State(state): State<AppState>,
     headers: HeaderMap,
@@ -91,7 +91,7 @@ pub(crate) async fn allow(
         .map(Json)
 }
 
-/// `DELETE /api/silicons/{silicon}/allowed-accounts/{account}`.
+/// `DELETE /api/v1/silicons/{silicon}/allowed-accounts/{account}`.
 pub(crate) async fn disallow(
     State(state): State<AppState>,
     headers: HeaderMap,

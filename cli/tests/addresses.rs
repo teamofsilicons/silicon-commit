@@ -121,7 +121,7 @@ async fn another_silicon_accounts_asks_for_a_new_sign_in_and_gets_no_token() {
     let other = MockServer::start().await;
     let api = MockServer::start().await;
     Mock::given(method("GET"))
-        .and(path("/api/projects"))
+        .and(path("/api/v1/projects"))
         .and(header("authorization", "Bearer eyJ.saved"))
         .respond_with(ResponseTemplate::new(200).set_body_json(json!({"items": []})))
         .expect(1)

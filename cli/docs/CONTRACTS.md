@@ -1,6 +1,6 @@
 # API compatibility and version policy
 
-Read `GET /api/contracts` for the live compatibility matrix. Contract 2 is the Silicon Accounts contract: personal accounts, no tags, every account reference is `{type, id, uuid}`, and Silicon webhooks use payload version 3. Contract 1 (the previous sign-in system) has ended: it is deprecated and its requests answer 406, because the credentials it relied on no longer exist.
+Read `GET /api/v1/contracts` for the live compatibility matrix. Contract 2 is the Silicon Accounts contract: personal accounts, no tags, every account reference is `{type, id, uuid}`, and Silicon webhooks use payload version 3. Contract 1 (the previous sign-in system) has ended: it is deprecated and its requests answer 406, because the credentials it relied on no longer exist.
 
 | Consumer | Contract | Behavior |
 | --- | --- | --- |

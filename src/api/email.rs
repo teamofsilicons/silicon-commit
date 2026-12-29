@@ -32,7 +32,7 @@ fn yes() -> bool {
     true
 }
 
-/// `GET /api/email-settings`.
+/// `GET /api/v1/email-settings`.
 ///
 /// Without a saved preference, the address defaults to the email the Carbon
 /// shared with Commit at sign-in (`shared_email`), when it shared one.
@@ -76,7 +76,7 @@ pub(crate) async fn get(
     Ok(Json(settings))
 }
 
-/// `PUT /api/email-settings`.
+/// `PUT /api/v1/email-settings`.
 pub(crate) async fn put(
     State(state): State<AppState>,
     headers: HeaderMap,
@@ -120,7 +120,7 @@ pub(crate) struct Report {
     pr: Option<String>,
 }
 
-/// `POST /api/reports`: emails a bug report to the Commit maintainers (10 an hour per account).
+/// `POST /api/v1/reports`: emails a bug report to the Commit maintainers (10 an hour per account).
 ///
 /// Who they are is `COMMIT_REPORT_RECIPIENTS`. When it names nobody, the report is saved as a
 /// failed email, the log says so, and the answer has `queued: false`.

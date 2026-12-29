@@ -118,7 +118,7 @@ function NewBoard({
         onSubmit={(e) => {
           e.preventDefault();
           void action.run(async () => {
-            const result = await mutate<{ id: string }>("/boards", "POST", {
+            const result = await mutate<{ id: string }>("/v1/boards", "POST", {
               name,
               parent_id: parent?.id ?? null,
             });
@@ -163,7 +163,7 @@ function BoardSettings({
   const change = (body: Record<string, unknown>, message: string) =>
     action.run(
       () =>
-        mutate("/boards/" + board.id, "PATCH", {
+        mutate("/v1/boards/" + board.id, "PATCH", {
           revision: board.revision,
           ...body,
         }),
@@ -355,8 +355,8 @@ function BoardSettings({
   );
 }
 function ProjectLinks({ onClose }: { onClose: () => void }) {
-  const todos = useList<Todo>("/todos?view=all&limit=100"),
-    projects = useList<Project>("/projects?limit=100");
+  const todos = useList<Todo>("/v1/todos?view=all&limit=100"),
+    projects = useList<Project>("/v1/projects?limit=100");
   const [todoIds, setTodoIds] = useState<string[]>([]),
     [projectIds, setProjectIds] = useState<string[]>([]),
     [mode, setMode] = useState("add");
@@ -368,7 +368,7 @@ function ProjectLinks({ onClose }: { onClose: () => void }) {
         onSubmit={(e) => {
           e.preventDefault();
           void action.run(async () => {
-            await mutate("/project-links", "PUT", {
+            await mutate("/v1/project-links", "PUT", {
               todo_ids: todoIds,
               project_ids: projectIds,
               remove: mode === "remove",
@@ -487,7 +487,7 @@ function WorkPanel({
     offset,
     limit: 50,
   };
-  const data = useResource<Work>("/work" + queryString(qs));
+  const data = useResource<Work>("/v1/work" + queryString(qs));
   const summary = data.data?.summary;
   const items = data.data?.items ?? [];
   const active = items.filter((w) => w.status === "in_progress");
@@ -660,7 +660,7 @@ function WorkPanel({
   );
 }
 export function Boards({ id, mine = false }: { id?: string; mine?: boolean }) {
-  const list = useResource<{ items: Board[] }>("/boards");
+  const list = useResource<{ items: Board[] }>("/v1/boards");
   const selected = id ?? list.data?.items[0]?.id;
   const [editor, setEditor] = useState<Editor>(null);
   return (
@@ -727,7 +727,7 @@ function BoardView({
   editor: Editor;
   setEditor: (e: Editor) => void;
 }) {
-  const detail = useResource<Board>("/boards/" + id),
+  const detail = useResource<Board>("/v1/boards/" + id),
     board = detail.data;
   return (
     <div className={s.stack}>
