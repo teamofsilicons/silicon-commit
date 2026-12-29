@@ -27,7 +27,7 @@ fn signed_in(home: &Home, api: &MockServer) {
 async fn commands_need_a_sign_in_but_health_checks_do_not() {
     let home = Home::new();
     let api = MockServer::start().await;
-    for route in ["/healthz", "/readyz", "/api/v1/version"] {
+    for route in ["/healthz", "/readyz", "/v1/version"] {
         Mock::given(method("GET"))
             .and(path(route))
             .and(|r: &wiremock::Request| !r.headers.contains_key("authorization"))
@@ -121,7 +121,7 @@ async fn server_validation_keeps_the_code_request_id_details_and_hint() {
     signed_in(&home, &api);
     let payload = json!({"title":"Eat","assigned_to":"si:elsewhere","description":null,"status":"yet_to_do","attachments":[]});
     Mock::given(method("POST"))
-        .and(path("/api/v1/todos"))
+        .and(path("/v1/todos"))
         .and(body_json(&payload))
         .and(header("authorization", "Bearer eyJ.saved"))
         .respond_with(
@@ -152,7 +152,7 @@ async fn server_validation_keeps_the_code_request_id_details_and_hint() {
     }
     assert!(!text.contains("eyJ.saved"));
     Mock::given(method("POST"))
-        .and(path("/api/v1/todos"))
+        .and(path("/v1/todos"))
         .and(body_json(json!({"title":"Help","assigned_to":"si:outsider"})))
         .respond_with(ResponseTemplate::new(403).set_body_json(json!({"error":{"code":"silicon_not_reachable","message":"si:outsider does not take work from you."}})))
         .mount(&api)
@@ -180,7 +180,7 @@ async fn list_filters_custodian_selectors_and_the_allow_list_reach_the_api() {
     let api = MockServer::start().await;
     signed_in(&home, &api);
     Mock::given(method("GET"))
-        .and(path("/api/v1/todos"))
+        .and(path("/v1/todos"))
         .and(query_param("view", "delegated_by_me"))
         .and(query_param("assigned_to", "si:builder"))
         .and(query_param("limit", "10"))
@@ -192,7 +192,7 @@ async fn list_filters_custodian_selectors_and_the_allow_list_reach_the_api() {
         .mount(&api)
         .await;
     Mock::given(method("PUT"))
-        .and(path("/api/v1/notification-settings"))
+        .and(path("/v1/notification-settings"))
         .and(query_param("silicon", "si:scout"))
         .and(header("if-match", "\"2\""))
         .and(body_json(json!({"webhook_url":"https://hooks.example/commit","todo_list_subscription":{"scope":"status_updates"}})))
@@ -201,7 +201,7 @@ async fn list_filters_custodian_selectors_and_the_allow_list_reach_the_api() {
         .mount(&api)
         .await;
     Mock::given(method("PUT"))
-        .and(path("/api/v1/silicons/si:scout/allowed-accounts/c:alice"))
+        .and(path("/v1/silicons/si:scout/allowed-accounts/c:alice"))
         .respond_with(
             ResponseTemplate::new(200)
                 .set_body_json(json!({"silicon":{"id":"si:scout"},"allowed":[{"id":"c:alice"}]})),
@@ -210,7 +210,7 @@ async fn list_filters_custodian_selectors_and_the_allow_list_reach_the_api() {
         .mount(&api)
         .await;
     Mock::given(method("GET"))
-        .and(path("/api/v1/me"))
+        .and(path("/v1/me"))
         .respond_with(
             ResponseTemplate::new(200)
                 .set_body_json(json!({"uuid":"zQo","id":"c:ada","silicons":[{"id":"si:scout"}]})),
@@ -264,7 +264,7 @@ async fn carbons_without_a_shared_email_are_told_how_to_share_one() {
     let api = MockServer::start().await;
     signed_in(&home, &api);
     Mock::given(method("GET"))
-        .and(path("/api/v1/email-settings"))
+        .and(path("/v1/email-settings"))
         .respond_with(
             ResponseTemplate::new(200).set_body_json(
                 json!({"email":"","enabled":true,"saved":false,"shared_email":null}),
@@ -287,7 +287,7 @@ async fn a_failed_report_is_saved_locally_and_the_failure_is_kept() {
     let api = MockServer::start().await;
     signed_in(&home, &api);
     Mock::given(method("POST"))
-        .and(path("/api/v1/reports"))
+        .and(path("/v1/reports"))
         .and(body_json(
             json!({"message":"Todos cannot be read.","pr":null}),
         ))

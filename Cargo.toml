@@ -4,7 +4,7 @@ resolver = "2"
 
 [package]
 name = "silicon-commit"
-version = "0.7.0"
+version = "0.8.0"
 edition = "2024"
 rust-version = "1.98"
 publish = false
@@ -53,7 +53,7 @@ serde_json = "1.0.145"
 sha2 = "0.10.9"
 silicon-accounts-client = "0.11.0"
 # Only for the shared list of addresses (client/src/endpoints.rs).
-silicon-commit-client = { version = "0.7.0", path = "client" }
+silicon-commit-client = { version = "0.8.0", path = "client" }
 slug = "0.1.6"
 sqlx = { version = "0.9.1", default-features = false, features = [
   "json",

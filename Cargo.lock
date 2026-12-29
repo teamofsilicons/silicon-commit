@@ -2457,7 +2457,7 @@ dependencies = [
 
 [[package]]
 name = "silicon-commit"
-version = "0.7.0"
+version = "0.8.0"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -2494,7 +2494,7 @@ dependencies = [
 
 [[package]]
 name = "silicon-commit-cli"
-version = "0.7.0"
+version = "0.8.0"
 dependencies = [
  "base64 0.22.1",
  "clap",
@@ -2508,7 +2508,7 @@ dependencies = [
 
 [[package]]
 name = "silicon-commit-client"
-version = "0.7.0"
+version = "0.8.0"
 dependencies = [
  "base64 0.22.1",
  "reqwest",

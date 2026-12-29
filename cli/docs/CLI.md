@@ -15,6 +15,8 @@ packages: [CLI](https://crates.io/crates/silicon-commit-cli), [client](https://c
 
 ## Sign in
 
+Commit 0.8 sends requests to `/v1`. An existing backend setting ending in `/api/v1` still works.
+
 ```sh
 commit login                                                        # Carbon
 silicon-accounts login --app commit -q | commit login --slt-stdin   # Silicon

@@ -52,7 +52,7 @@ pub(super) async fn describe() -> Result<Json<serde_json::Value>, crate::error::
         json!({"version":2,"status":"active"}),
     ];
     Ok(Json(
-        json!({"service":"silicon-commit","service_version":env!("CARGO_PKG_VERSION"),"current_contract":CURRENT,"contracts":versions,"compatibility":[{"contract":1,"clients":["0.1.x to 0.4.x (the previous sign-in system)"],"cli":"0.4.x and older","status":"ended: these clients cannot sign in any more"},{"contract":2,"clients":["0.5.x to 0.7.x (Silicon Accounts sign-in, personal accounts)"],"cli":"0.5.x to 0.7.x"}],"policy":{"breaking_changes":"new version; retain existing consumers","additive_changes":"optional fields and new endpoints","sunset":"contract 1 has ended; contract 2 is active"},"docs":format!("{}/contracts/",endpoints::docs_url())}),
+        json!({"service":"silicon-commit","service_version":env!("CARGO_PKG_VERSION"),"current_contract":CURRENT,"contracts":versions,"compatibility":[{"contract":1,"clients":["0.1.x to 0.4.x (the previous sign-in system)"],"cli":"0.4.x and older","status":"ended: these clients cannot sign in any more"},{"contract":2,"clients":["0.5.x to 0.8.x (Silicon Accounts sign-in, personal accounts)"],"cli":"0.5.x to 0.8.x"}],"policy":{"breaking_changes":"new version; retain existing consumers","additive_changes":"optional fields and new endpoints","sunset":"contract 1 has ended; contract 2 is active"},"docs":format!("{}/contracts/",endpoints::docs_url())}),
     ))
 }
 #[cfg(test)]

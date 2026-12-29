@@ -10,7 +10,7 @@ async fn conditional_writes_and_empty_deletes_match_the_api_contract()
 -> Result<(), Box<dyn std::error::Error>> {
     let server = MockServer::start().await;
     Mock::given(method("PUT"))
-        .and(path("/api/v1/notification-settings"))
+        .and(path("/v1/notification-settings"))
         .and(header("if-match", "\"0\""))
         .and(header("authorization", "Bearer eyJ.access.token"))
         .and(header("x-commit-supported-versions", "2"))
@@ -29,7 +29,7 @@ async fn conditional_writes_and_empty_deletes_match_the_api_contract()
         .mount(&server)
         .await;
     Mock::given(method("DELETE"))
-        .and(path("/api/v1/todos/id"))
+        .and(path("/v1/todos/id"))
         .respond_with(ResponseTemplate::new(204))
         .expect(1)
         .mount(&server)
@@ -65,7 +65,7 @@ async fn resource_ids_are_single_segments_and_redirects_are_not_followed()
     let requests = server.received_requests().await.unwrap_or_default();
     assert_eq!(
         requests[0].url.path(),
-        "/api/v1/projects/name%2Fdiary%3Fadmin=true"
+        "/v1/projects/name%2Fdiary%3Fadmin=true"
     );
     assert!(
         target
@@ -101,10 +101,12 @@ fn api_urls_are_validated_and_plain_http_is_for_this_machine_only()
         "https://example.com",
         "https://example.com/api/v1",
         "https://example.com/api/v1/",
+        "https://example.com/v1",
+        "https://example.com/v1/",
     ] {
         assert_eq!(
             Client::new(url)?.base_url().as_str(),
-            "https://example.com/api/v1/"
+            "https://example.com/v1/"
         );
     }
     for url in [
@@ -130,7 +132,7 @@ async fn api_errors_keep_the_service_envelope_but_never_foreign_bodies()
 -> Result<(), Box<dyn std::error::Error>> {
     let server = MockServer::start().await;
     Mock::given(method("POST"))
-        .and(path("/api/v1/todos"))
+        .and(path("/v1/todos"))
         .respond_with(
             ResponseTemplate::new(422).insert_header("x-request-id", "req-422").set_body_json(json!({
                 "error": {"code":"validation_failed","message":"The request contains invalid data.",
@@ -140,7 +142,7 @@ async fn api_errors_keep_the_service_envelope_but_never_foreign_bodies()
         .mount(&server)
         .await;
     Mock::given(method("GET"))
-        .and(path("/api/v1/todos"))
+        .and(path("/v1/todos"))
         .respond_with(
             ResponseTemplate::new(502)
                 .set_body_string("<html>proxy page with secret-looking text</html>"),
@@ -148,7 +150,7 @@ async fn api_errors_keep_the_service_envelope_but_never_foreign_bodies()
         .mount(&server)
         .await;
     Mock::given(method("GET"))
-        .and(path("/api/v1/projects"))
+        .and(path("/v1/projects"))
         .respond_with(
             ResponseTemplate::new(429)
                 .insert_header("retry-after", "7")
@@ -194,7 +196,7 @@ async fn the_client_negotiates_contract_two_and_refuses_others()
 -> Result<(), Box<dyn std::error::Error>> {
     let server = MockServer::start().await;
     Mock::given(method("POST"))
-        .and(path("/api/v1/projects/project/tasks/task/claim"))
+        .and(path("/v1/projects/project/tasks/task/claim"))
         .and(header("x-commit-supported-versions", "2"))
         .and(|r: &wiremock::Request| !r.headers.contains_key("x-commit-telemetry"))
         .respond_with(
@@ -242,13 +244,13 @@ async fn proofs_use_the_proof_scheme_and_public_routes_send_no_credentials()
 -> Result<(), Box<dyn std::error::Error>> {
     let server = MockServer::start().await;
     Mock::given(method("GET"))
-        .and(path("/api/v1/todos"))
+        .and(path("/v1/todos"))
         .and(header("authorization", "Proof sap_test_proof"))
         .respond_with(ResponseTemplate::new(200).set_body_json(json!({"items":[]})))
         .expect(1)
         .mount(&server)
         .await;
-    for route in ["/api/v1/accounts", "/api/v1/version", "/healthz", "/readyz"] {
+    for route in ["/v1/accounts", "/v1/version", "/healthz", "/readyz"] {
         Mock::given(method("GET"))
             .and(path(route))
             .and(|r: &wiremock::Request| !r.headers.contains_key("authorization"))
@@ -279,14 +281,14 @@ async fn account_routes_and_custodian_selectors_reach_their_paths()
 -> Result<(), Box<dyn std::error::Error>> {
     let server = MockServer::start().await;
     Mock::given(method("GET"))
-        .and(path("/api/v1/notification-settings"))
+        .and(path("/v1/notification-settings"))
         .and(query_param("silicon", "si:scout"))
         .respond_with(ResponseTemplate::new(200).set_body_json(json!({"version":3})))
         .expect(1)
         .mount(&server)
         .await;
     Mock::given(method("PUT"))
-        .and(path("/api/v1/notification-settings"))
+        .and(path("/v1/notification-settings"))
         .and(query_param("silicon", "si:scout"))
         .and(header("if-match", "\"3\""))
         .and(body_json(
@@ -297,14 +299,14 @@ async fn account_routes_and_custodian_selectors_reach_their_paths()
         .mount(&server)
         .await;
     Mock::given(method("GET"))
-        .and(path("/api/v1/silicons/si:scout/allowed-accounts"))
+        .and(path("/v1/silicons/si:scout/allowed-accounts"))
         .respond_with(ResponseTemplate::new(200).set_body_json(json!({"allowed":[]})))
         .expect(1)
         .mount(&server)
         .await;
     for verb in ["PUT", "DELETE"] {
         Mock::given(method(verb))
-            .and(path("/api/v1/silicons/si:scout/allowed-accounts/c:alice"))
+            .and(path("/v1/silicons/si:scout/allowed-accounts/c:alice"))
             .and(|r: &wiremock::Request| r.headers.contains_key("idempotency-key"))
             .respond_with(ResponseTemplate::new(200).set_body_json(json!({"allowed":[]})))
             .expect(1)
@@ -312,7 +314,7 @@ async fn account_routes_and_custodian_selectors_reach_their_paths()
             .await;
     }
     Mock::given(method("GET"))
-        .and(path("/api/v1/me"))
+        .and(path("/v1/me"))
         .respond_with(ResponseTemplate::new(200).set_body_json(json!({"uuid":"zQo","id":"c:ada"})))
         .expect(1)
         .mount(&server)
@@ -342,7 +344,7 @@ async fn errors_classify_refusals_and_temporary_failures() -> Result<(), Box<dyn
 {
     let server = MockServer::start().await;
     Mock::given(method("GET"))
-        .and(path("/api/v1/me"))
+        .and(path("/v1/me"))
         .respond_with(
             ResponseTemplate::new(401)
                 .set_body_json(json!({"error":{"code":"session_ended","message":"Signed out."}})),

@@ -17,6 +17,8 @@ silicon-apps install commit
 
 ## Sign in
 
+Commit 0.8 sends requests to `/v1`. An existing backend setting ending in `/api/v1` still works.
+
 ```sh
 commit login                                                        # Carbon: approve a code on the account site
 silicon-accounts login --app commit -q | commit login --slt-stdin   # Silicon: exchange a short-lived token
