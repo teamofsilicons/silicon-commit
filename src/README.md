@@ -1,6 +1,6 @@
 # The Commit service
 
-Last updated: 2026-12-26
+Last updated: 2026-12-29
 
 ## What this is
 
@@ -29,7 +29,8 @@ A request, for example `POST /api/v1/todos`:
    Changes to who can see something also check the token online. For todo, project and board requests with a token,
    `infrastructure/clients/collaboration.rs` asks Silicon Organizations for the caller's teams.
 4. `application/` runs the use case. `domain/` holds the values and their rules, without I/O. SQL functions such as
-   `commit.todo_access` decide who may see a row, in the same transaction as the change.
+   `commit.todo_access` decide who may see a row, in the same transaction as the change. Lists compute the caller’s circle,
+   boards and projects once with `commit.list_access` (migration 0040).
 5. `infrastructure/postgres/` writes the change, the saved answer for a retry, the audit record and any notification
    in that one transaction.
 6. `worker/outbox.rs` later sends the notification to the Silicon's webhook, and `worker/email.rs` sends mail through

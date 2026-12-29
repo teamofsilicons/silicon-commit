@@ -1,6 +1,6 @@
 # Database migrations
 
-Last updated: 2026-12-26
+Last updated: 2026-12-29
 
 ## What this is
 
@@ -23,6 +23,7 @@ applies the missing ones. The API and the worker never change the schema.
 | 0033 to 0036 | The move to Silicon Accounts: every row belongs to an account uuid |
 | 0037, 0038 | Teams, categories and boards |
 | 0039 | Waking the worker when there is something to send |
+| 0040 | List access functions and indexes for board owners and members |
 
 ## Run and test
 

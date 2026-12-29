@@ -1,6 +1,6 @@
 # Tests of the service
 
-Last updated: 2026-12-26
+Last updated: 2026-12-29
 
 ## What this is
 
@@ -11,6 +11,7 @@ CLI, the client, the website and the scripts have their own.
 | --- | --- |
 | `accounts_api_workflow.rs` | Real HTTP requests, signed in by a stand-in for Silicon Accounts |
 | `postgres_integration.rs` | Todos, projects, notifications, retries and keeping times |
+| `list_access.sql` | Compares list results with the single-item rules for 42 callers on a seeded random graph |
 | `postgres_accounts.rs` | Who may see and change what, Accounts events, deleted accounts |
 | `postgres_accounts_migration.rs`, `postgres_membership_migration.rs`, `postgres_public_id_migration.rs` | Upgrading databases that hold older data |
 | `postgres_subtree_deletion.rs` | Deleting a task together with everything under it |
