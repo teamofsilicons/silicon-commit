@@ -824,8 +824,6 @@ class Run:
             body={"proof_refresh_token": proof["proof_refresh_token"]}), 200)
         self.expect_status("the refreshed proof token works", self.api(
             "GET", "/todos", proof=refreshed["proof_token"]), 200)
-        self.expect_status("and on the one-release alias /api/v1/obo/todos/list", self.api(
-            "GET", "/obo/todos/list", proof=refreshed["proof_token"]), 200)
         self.expect_status("interface revokes the proof Commit has verified", self.accounts_call(
             "POST", "/v1/proofs/revoke", basic=("interface", self.interface_secret),
             body={"proof_id": proof["proof_id"]}), 204)

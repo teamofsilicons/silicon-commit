@@ -56,7 +56,7 @@ pub(super) async fn list(State(state): State<AppState>, headers: HeaderMap) -> D
         .await?;
     let mut tx = state.pool.begin().await?;
     seed_defaults(&mut tx, &actor).await?;
-    let items:Vec<Value>=sqlx::query_scalar("SELECT to_jsonb(b)||jsonb_build_object('role',CASE WHEN commit.board_role(id,$1,$2)=2 THEN 'admin' ELSE 'member' END) FROM commit.boards b WHERE commit.board_role(id,$1,$2)>0 ORDER BY (home_account IS NULL),parent_id NULLS FIRST,lower(name),id")
+    let items:Vec<Value>=sqlx::query_scalar("SELECT to_jsonb(b)||jsonb_build_object('role',CASE WHEN access.role=2 THEN 'admin' ELSE 'member' END) FROM commit.list_boards($1,$2) access JOIN commit.boards b USING(id) ORDER BY (home_account IS NULL),parent_id NULLS FIRST,lower(name),id")
         .bind(actor.uuid().as_str()).bind(&actor.teams).fetch_all(&mut *tx).await?;
     tx.commit().await?;
     Ok(Json(json!({"items":items})))

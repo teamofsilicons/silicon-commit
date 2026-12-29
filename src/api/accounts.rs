@@ -12,7 +12,7 @@ use crate::{
 
 use super::{AppState, auth::action, extract::StrictPath};
 
-/// `GET /api/v1/accounts`: how to sign in to Commit (public).
+/// `GET /v1/accounts`: how to sign in to Commit (public).
 pub(crate) async fn metadata(State(state): State<AppState>) -> Json<Value> {
     let pages = state.accounts_url.trim_end_matches('/');
     let backend = state.accounts_backend_url.trim_end_matches('/');
@@ -28,7 +28,7 @@ pub(crate) async fn metadata(State(state): State<AppState>) -> Json<Value> {
     }))
 }
 
-/// `GET /api/v1/me`: the authenticated account as Commit sees it.
+/// `GET /v1/me`: the authenticated account as Commit sees it.
 pub(crate) async fn me(
     State(state): State<AppState>,
     headers: HeaderMap,
@@ -56,7 +56,7 @@ fn account_id(field: &'static str, value: &str) -> Result<ActorId, AppError> {
     })
 }
 
-/// `GET /api/v1/silicons/{silicon}/allowed-accounts`.
+/// `GET /v1/silicons/{silicon}/allowed-accounts`.
 pub(crate) async fn allowlist(
     State(state): State<AppState>,
     headers: HeaderMap,
@@ -69,7 +69,7 @@ pub(crate) async fn allowlist(
     state.accounts.allowlist(&actor, &silicon).await.map(Json)
 }
 
-/// `PUT /api/v1/silicons/{silicon}/allowed-accounts/{account}`.
+/// `PUT /v1/silicons/{silicon}/allowed-accounts/{account}`.
 pub(crate) async fn allow(
     State(state): State<AppState>,
     headers: HeaderMap,
@@ -91,7 +91,7 @@ pub(crate) async fn allow(
         .map(Json)
 }
 
-/// `DELETE /api/v1/silicons/{silicon}/allowed-accounts/{account}`.
+/// `DELETE /v1/silicons/{silicon}/allowed-accounts/{account}`.
 pub(crate) async fn disallow(
     State(state): State<AppState>,
     headers: HeaderMap,

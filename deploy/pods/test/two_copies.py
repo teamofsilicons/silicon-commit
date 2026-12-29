@@ -27,8 +27,10 @@ def note(**values):
 
 def health():
     for name in ("api-1", "api-2", "worker-1", "worker-2"):
-        for path, answer in (("/healthz", {"status": "ok"}), ("/readyz", {"status": "ready"})):
-            assert expect(send("commit-pods-" + name, "GET", path, {}), 200) == answer
+        for path in ("/health", "/healthz"):
+            reply = send("commit-pods-" + name, "GET", path, {})
+            assert reply.status == 200 and reply.raw == b"ok"
+        assert expect(send("commit-pods-" + name, "GET", "/readyz", {}), 200) == {"status": "ready"}
     assert len(expect(call(1, "GET", "/version"), 200)["commit"]) in (7, 40), "the image does not say which commit it is"
 
 

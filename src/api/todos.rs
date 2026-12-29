@@ -19,7 +19,7 @@ use super::{
     mutation_response, required_request_id,
 };
 
-/// `GET /api/v1/todos`.
+/// `GET /v1/todos`.
 pub(crate) async fn list(
     State(state): State<AppState>,
     headers: HeaderMap,
@@ -31,7 +31,7 @@ pub(crate) async fn list(
     state.todos.list(&actor, query).await.map(Json)
 }
 
-/// `POST /api/v1/todos`.
+/// `POST /v1/todos`.
 pub(crate) async fn create(
     State(state): State<AppState>,
     headers: HeaderMap,
@@ -53,7 +53,7 @@ pub(crate) async fn create(
     mutation_response(&state, mutation, Some(&location))
 }
 
-/// `GET /api/v1/todos/{todo_id}`.
+/// `GET /v1/todos/{todo_id}`.
 pub(crate) async fn get(
     State(state): State<AppState>,
     headers: HeaderMap,
@@ -66,7 +66,7 @@ pub(crate) async fn get(
     state.todos.get(&actor, todo_id).await.map(Json)
 }
 
-/// `PATCH /api/v1/todos/{todo_id}`.
+/// `PATCH /v1/todos/{todo_id}`.
 pub(crate) async fn update(
     State(state): State<AppState>,
     headers: HeaderMap,
@@ -92,7 +92,7 @@ pub(crate) async fn update(
     mutation_response(&state, mutation, None)
 }
 
-/// `DELETE /api/v1/todos/{todo_id}`.
+/// `DELETE /v1/todos/{todo_id}`.
 pub(crate) async fn delete(
     State(state): State<AppState>,
     headers: HeaderMap,
@@ -107,7 +107,7 @@ pub(crate) async fn delete(
     Ok(StatusCode::NO_CONTENT)
 }
 
-/// `GET /api/v1/todos/{todo_id}/notes`.
+/// `GET /v1/todos/{todo_id}/notes`.
 pub(crate) async fn list_notes(
     State(state): State<AppState>,
     headers: HeaderMap,
@@ -125,7 +125,7 @@ pub(crate) async fn list_notes(
         .map(Json)
 }
 
-/// `POST /api/v1/todos/{todo_id}/notes`.
+/// `POST /v1/todos/{todo_id}/notes`.
 pub(crate) async fn add_note(
     State(state): State<AppState>,
     headers: HeaderMap,

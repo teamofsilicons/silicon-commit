@@ -2273,3 +2273,16 @@ async fn the_database_wakes_the_worker_and_says_when_something_is_due() -> anyho
     tx.rollback().await?;
     Ok(())
 }
+
+#[tokio::test]
+async fn lists_match_single_item_policy_on_a_random_graph() -> anyhow::Result<()> {
+    let Some(pool) = test_pool().await? else {
+        return Ok(());
+    };
+    let mut tx = pool.begin().await?;
+    sqlx::raw_sql(include_str!("list_access.sql"))
+        .execute(&mut *tx)
+        .await?;
+    tx.rollback().await?;
+    Ok(())
+}

@@ -13,7 +13,7 @@ use wiremock::{
 
 async fn me_endpoint(api: &MockServer, token: &str) {
     Mock::given(method("GET"))
-        .and(path("/api/v1/me"))
+        .and(path("/v1/me"))
         .and(header("authorization", format!("Bearer {token}").as_str()))
         .respond_with(
             ResponseTemplate::new(200).set_body_json(

@@ -1,13 +1,7 @@
-//! API negotiation and local compatibility lifecycle governance (no telemetry).
-//!
-//! Contract 2 is the Silicon Accounts contract: account-keyed work with optional boards and Organizations teams,
-//! every account reference carries its permanent `uuid`, and Silicon webhooks
-//! use payload version 3. Contract 1 authenticated with Silicon IAM; it is
-//! deprecated and sunsets after seven idle days like any replaced contract.
-use super::AppState;
+//! Contract 2 is the only supported version. Negotiating it needs no database write.
 use axum::{
     Json,
-    extract::{Request, State},
+    extract::Request,
     http::{HeaderMap, HeaderValue, StatusCode},
     middleware::Next,
     response::{IntoResponse as _, Response},
@@ -34,7 +28,7 @@ fn select(headers: &HeaderMap) -> Result<(), &'static str> {
             };
             if !supported {
                 return Err(
-                    "This API serves contract 2 (Silicon Accounts sign-in). Contract 1 has ended; update the client to 0.5 or newer and read /api/v1/contracts.",
+                    "This API serves contract 2 (Silicon Accounts sign-in). Contract 1 has ended; update the client to 0.5 or newer and read /v1/contracts.",
                 );
             }
         }
@@ -42,55 +36,23 @@ fn select(headers: &HeaderMap) -> Result<(), &'static str> {
     Ok(())
 }
 
-pub(super) async fn negotiate(
-    State(state): State<AppState>,
-    request: Request,
-    next: Next,
-) -> Response {
+pub(super) async fn negotiate(request: Request, next: Next) -> Response {
     if let Err(message) = select(request.headers()) {
-        return (StatusCode::NOT_ACCEPTABLE,Json(json!({"error":{"code":"unsupported_contract","message":message},"supported_versions":[CURRENT]}))).into_response();
-    }
-    let mut lifecycle = "active".to_owned();
-    if state.contract_store && !request.uri().path().ends_with("/contracts") {
-        match sqlx::query_scalar::<_,String>("SELECT commit.admit_contract($1,false)").bind(i32::from(CURRENT)).fetch_one(&state.pool).await {
-            Ok(value) if value=="active"||value=="deprecated"=>lifecycle=value,
-            Ok(_)=>return (StatusCode::GONE,Json(json!({"error":{"code":"contract_sunset","message":"This contract has retired. Read /api/v1/contracts for a supported version."}}))).into_response(),
-            Err(error)=>return crate::error::AppError::from(error).into_response(),
-        }
+        return (StatusCode::NOT_ACCEPTABLE,Json(json!({"error":{"code":"unsupported_contract","message":message,"hint":"Send X-Commit-API-Version: 2 once.","request_id":crate::error::request_id()},"supported_versions":[CURRENT]}))).into_response();
     }
     let mut response = next.run(request).await;
     response
         .headers_mut()
         .insert("x-commit-api-version", HeaderValue::from(CURRENT));
-    if lifecycle == "deprecated" {
-        response
-            .headers_mut()
-            .insert("deprecation", HeaderValue::from_static("true"));
-        if let Ok(link) = HeaderValue::from_str(&format!(
-            "<{}/contracts/>; rel=\"deprecation\"",
-            endpoints::docs_url()
-        )) {
-            response.headers_mut().append("link", link);
-        }
-    }
     response
 }
-pub(super) async fn describe(
-    State(state): State<AppState>,
-) -> Result<Json<serde_json::Value>, crate::error::AppError> {
-    let versions = if state.contract_store {
-        sqlx::query("SELECT commit.sunset_idle_contracts()")
-            .execute(&state.pool)
-            .await?;
-        sqlx::query_scalar::<_,serde_json::Value>("SELECT jsonb_build_object('version',version,'status',status,'deprecated_at',deprecated_at,'sunset_at',sunset_at) FROM commit.contract_versions ORDER BY version").fetch_all(&state.pool).await?
-    } else {
-        vec![
-            json!({"version":1,"status":"deprecated"}),
-            json!({"version":2,"status":"active"}),
-        ]
-    };
+pub(super) async fn describe() -> Result<Json<serde_json::Value>, crate::error::AppError> {
+    let versions = [
+        json!({"version":1,"status":"sunset"}),
+        json!({"version":2,"status":"active"}),
+    ];
     Ok(Json(
-        json!({"service":"silicon-commit","service_version":env!("CARGO_PKG_VERSION"),"current_contract":CURRENT,"contracts":versions,"compatibility":[{"contract":1,"clients":["0.1.x to 0.4.x (the previous sign-in system)"],"cli":"0.4.x and older","status":"ended: these clients cannot sign in any more"},{"contract":2,"clients":["0.5.x to 0.7.x (Silicon Accounts sign-in, personal accounts)"],"cli":"0.5.x to 0.7.x"}],"policy":{"breaking_changes":"new version; retain existing consumers","additive_changes":"optional fields and new endpoints","sunset":"deprecated versions retire after seven days without production requests; active versions never auto-retire"},"docs":format!("{}/contracts/",endpoints::docs_url())}),
+        json!({"service":"silicon-commit","service_version":env!("CARGO_PKG_VERSION"),"current_contract":CURRENT,"contracts":versions,"compatibility":[{"contract":1,"clients":["0.1.x to 0.4.x (the previous sign-in system)"],"cli":"0.4.x and older","status":"ended: these clients cannot sign in any more"},{"contract":2,"clients":["0.5.x to 0.8.x (Silicon Accounts sign-in, personal accounts)"],"cli":"0.5.x to 0.8.x"}],"policy":{"breaking_changes":"new version; retain existing consumers","additive_changes":"optional fields and new endpoints","sunset":"contract 1 has ended; contract 2 is active"},"docs":format!("{}/contracts/",endpoints::docs_url())}),
     ))
 }
 #[cfg(test)]

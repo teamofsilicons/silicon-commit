@@ -1,31 +1,33 @@
 # Deploying Commit
 
-Last updated: 2026-12-27
+Last updated: 2026-12-29
 
 ## What this is
 
-What the machines that run Commit need. Nothing here runs by itself, and merging to `main` puts nothing live.
+What the machines that run Commit need. The shared infrastructure workflows read these files.
 
 | Here | What it is |
 | --- | --- |
 | [`pod.yaml`](pod.yaml), [`pods/`](pods/README.md) | **Production since 2026-12-26:** what Commit needs to run as pods, and the test that proves it |
-| [`shared-host/`](shared-host/README.md) | The machine before that, switched off on 2026-12-26. Its `Dockerfile` is still built by the checks on GitHub |
+| `packages.toml` | The six CLI targets and the order of the Rust crates |
 | `postgres_runtime_grants.sql` | Gives the API and worker database roles only the access they need. Run it after every migration; in pods `/server migrate` does it |
-| `parallel/` | The one-time script that ran the Silicon Accounts version next to the older one |
 
 The website is not deployed from here: it is a Vercel project with the root folder [`web/`](../web/README.md).
 
 ## How a release goes
 
-1. A merge into `main` builds the image and runs all backend tests with it. That puts nothing live.
-2. Whoever looks after [silicon-infrastructure](https://github.com/teamofsilicons/silicon-infrastructure) releases that
-   image. `/server migrate` runs first: it changes the tables and sets the rights of both database users.
-3. Check `/readyz` and `/api/v1/version`.
+1. `staging` runs the tests, builds the image and keeps verified packages. Nothing goes live.
+2. `main` accepts a tested staging commit. `SILICON_DEPLOYS=images` keeps the image only.
+   With `on`, the shared workflow runs `/server migrate`, grants runtime rights, then rolls out that image.
+3. The website follows on the `website` branch after the backend is ready. Both are watched for 15 minutes
+   and roll back together on backend failure. The docs site has its own `website-docs` branch.
+4. Check `/readyz` and `/v1/version`. Package publication has its own switch (`SILICON_PACKAGES`);
+   see [releases](../docs/RELEASES.md).
 
 ## Test
 
 ```sh
-python3 deploy/parallel/test_install.py
+deploy/pods/test.sh IMAGE
 ```
 
 ## Settings, addresses and data

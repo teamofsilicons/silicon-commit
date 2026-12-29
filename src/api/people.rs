@@ -326,8 +326,9 @@ async fn ranked(
             FROM invites WHERE sender<>recipient GROUP BY 1)
         SELECT a.uuid,a.public_id AS id,a.kind::text AS kind,a.display_name,a.pfp_url,
           coalesce(p.sent,0)::bigint AS sent,coalesce(p.received,0)::bigint AS received,p.last_invited_at,0::integer AS trust
-        FROM commit.accounts a LEFT JOIN peers p ON p.peer=a.uuid WHERE a.uuid<>$1 AND a.status='active'
-          AND (p.peer IS NOT NULL OR commit.in_circle($1,a.uuid))").bind(owner).fetch_all(&state.pool).await?;
+        FROM (SELECT peer FROM peers UNION SELECT commit.list_circle($1)) candidates
+        JOIN commit.accounts a ON a.uuid=candidates.peer LEFT JOIN peers p ON p.peer=a.uuid
+        WHERE a.uuid<>$1 AND a.status='active'").bind(owner).fetch_all(&state.pool).await?;
     let mut people: BTreeMap<_, _> = rows
         .into_iter()
         .map(|mut person| {

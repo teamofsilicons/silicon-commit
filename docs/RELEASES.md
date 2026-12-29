@@ -9,35 +9,17 @@ current; the CLI never replaces itself. The Rust client is a normal Cargo depend
 1. Give the root, client and CLI manifests the same version (`Cargo.toml`, `client/Cargo.toml`,
    `cli/Cargo.toml`, and the CLI's dependency on `silicon-commit-client`). Breaking changes take the next minor
    version while Commit is below 1.0.
-2. Tag the release commit `v<version>` and push the tag. The **release** workflow (`.github/workflows/release.yml`)
-   checks that the tag equals the version, builds every target, packs the archives and uploads them as the
-   workflow artifact `commit-silicon-apps-release`: `commit-<version>-<target>.tar.gz` for each target, a
-   `.sha256` beside each, `SHA256SUMS` and `SOURCE_REVISION`. It publishes nothing. You can also start it by hand
-   (**Run workflow**) to build archives from a branch.
-3. Download the artifact and check it: `shasum -a 256 -c SHA256SUMS`.
-4. Upload, release and promote with the `silicon-apps` CLI, signed in as one of the app's authors. Upload one
-   archive per target, then make a development release from the accepted packages, try it, and promote it:
+2. Add `release-notes/<version>.md`. Check the targets and crate order in `deploy/packages.toml`.
+3. Merge to `staging`. The release workflow checks versions, runs each new binary on its target and verifies
+   the receipts when packing. It keeps the archives, `SHA256SUMS` and `SOURCE_REVISION` in
+   `commit-silicon-apps-release`. The shared workflow records the verified packages for `main`.
+4. Promote the tested staging commit to `main`. The [backend workflow](../deploy/README.md) runs first.
+   Keep `SILICON_PACKAGES` off until the new backend answers `/v1`, the `release` environment is restricted
+   to `main` and trusted publishing is configured in Accounts and crates.io. With it off, the job only
+   describes what it would publish. With it on, it publishes the client before the CLI and releases the
+   tested packages through Silicon Apps. See `DEPLOYS.md` in silicon-infrastructure.
 
-   ```sh
-   silicon-apps capabilities                    # which validation workers are live
-   silicon-apps upload commit --target linux-x86_64 commit-0.7.0-linux-x86_64.tar.gz
-   silicon-apps upload commit --target linux-aarch64 commit-0.7.0-linux-aarch64.tar.gz
-   silicon-apps packages commit                 # the accepted package ids
-   silicon-apps release commit --version 0.7.0 --package PACKAGE_ID --package PACKAGE_ID
-   silicon-apps install 'commit>dev'            # try the development release
-   silicon-apps promote commit RELEASE_ID --version 0.7.0
-   ```
-
-   Today Silicon Apps validates uploads on its four Linux workers (`linux-x86_64`, `linux-i686`,
-   `linux-aarch64`, `linux-armv7hf`); an upload for macOS or Windows is refused until their workers are live.
-   Keep those archives from the same artifact and upload them then. A bad release is withdrawn with
-   `silicon-apps withdraw commit RELEASE_ID --reason '…'`; updaters move installed copies off it.
-5. Publish the crates: `cargo publish -p silicon-commit-client`, then `cargo publish -p silicon-commit-cli`.
-
-The service and the web ship separately: the backend image comes from the **Build pinned ARM64 backend image**
-workflow on a `release/**` branch and is rolled out as in
-[`deploy/shared-host/RELEASE.md`](../deploy/shared-host/RELEASE.md); the web
-deploys to its Vercel project.
+Manual runs, release branches and version tags still build archives for inspection.
 
 ## Targets
 
@@ -74,7 +56,7 @@ that answers wrongly where it can run.
 
 ```sh
 cargo build --locked --release -p silicon-commit-cli --bin commit
-scripts/package-apps.sh 0.7.0 macos-aarch64 target/release/commit
+scripts/package-apps.sh 0.8.0 macos-aarch64 target/release/commit
 ```
 
 `scripts/package-apps.sh VERSION TARGET BINARY` renders [`packaging/apps.yaml.in`](../packaging/apps.yaml.in) for
@@ -90,4 +72,4 @@ On macOS with Zig, cargo-zigbuild, cargo-xwin and LLVM installed, `scripts/build
 six targets and packs each; the macOS archives get the three commands run locally, the others at upload.
 
 The **ci** workflow packs the Linux CLI with the three commands required on every change, so a broken package
-shows up before a tag.
+shows up before promotion.

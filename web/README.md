@@ -1,6 +1,6 @@
 # Silicon Commit web
 
-Last updated: 2026-12-26
+Last updated: 2026-12-29
 
 ## What this is
 
@@ -36,6 +36,7 @@ pnpm typecheck && pnpm lint && pnpm test && pnpm build
 TEST_STACK_JSON=/path/to/test-stack.json pnpm test:e2e
 ```
 
+On staging the browser job starts the Accounts testkit, Commit and a local Organizations stand-in.
 `pnpm test:e2e` opens a real browser and signs in at the local Accounts, which must know
 `http://127.0.0.1:4140/auth/callback`.
 
@@ -57,6 +58,14 @@ TEST_STACK_JSON=/path/to/test-stack.json pnpm test:e2e
 
 Every default address is in `lib/endpoints.ts`.
 
+## Going live
+
+Vercel builds this folder from `website`. Start that branch at the deployed website revision.
+With deployments enabled, the shared backend workflow moves it after the server is ready and
+rolls it back with the server if the release fails. The docs site uses `website-docs` separately.
+Keep `APP_SECRET` and `SESSION_SECRET` on the server. Vercel needs the DynamoDB settings
+and permission to assume the refresh-store role. Changing the session secret signs everyone out.
+
 ## Where data is kept
 
 Work lives in the Commit service. This site keeps only sessions, encrypted: in a cookie that scripts cannot read, and in
@@ -71,6 +80,5 @@ DynamoDB, or `.dev/refresh-state.sqlite` during development.
 - A 401 from the Commit service clears the session.
 - A session belongs to the Accounts backend that issued it. Pointing the site at another one signs everyone out.
 - Never start a secret's name with `NEXT_PUBLIC_`: Next.js would send it to the browser.
-- Merging to `main` did not redeploy the site when this was written.
 
 More: [design](DESIGN.md), and [the kit this site is built from](ADOPTING.md).

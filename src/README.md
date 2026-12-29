@@ -1,12 +1,12 @@
 # The Commit service
 
-Last updated: 2026-12-26
+Last updated: 2026-12-29
 
 ## What this is
 
 The backend of Silicon Commit: todos, projects, boards, notifications and email settings for Carbons and Silicons. The
 website's server, the `commit` CLI, the Rust client and other apps call it over HTTP. Contract:
-[`openapi.yaml`](../openapi.yaml), served at `/api/v1/openapi.yaml`.
+[`openapi.yaml`](../openapi.yaml), served at `/v1/openapi.yaml`.
 
 One crate, `silicon-commit`, builds these programs from [`bin/`](bin):
 
@@ -19,17 +19,19 @@ One crate, `silicon-commit`, builds these programs from [`bin/`](bin):
 
 ## How it works
 
-A request, for example `POST /api/v1/todos`:
+A request, for example `POST /v1/todos`:
 
 1. `api/mod.rs` holds every route and the limits around them: request id, body size, time limit, number of requests at
    once. `api/contracts.rs` agrees on the API contract version.
 2. `api/auth.rs` takes the one `Authorization` header: `Bearer` (a Silicon Accounts access token for Commit) or `Proof`
    (another app acting for an account).
 3. `infrastructure/clients/accounts.rs` checks a token locally against the Accounts public keys, and a proof online.
-   Changes to who can see something also check the token online. For todo, project and board requests with a token,
+   `TokenChecker` follows sign-outs and remembers ordinary reads for at most three minutes without the feed.
+   All writes, people and board calls check live. For todo, project and board requests with a token,
    `infrastructure/clients/collaboration.rs` asks Silicon Organizations for the caller's teams.
 4. `application/` runs the use case. `domain/` holds the values and their rules, without I/O. SQL functions such as
-   `commit.todo_access` decide who may see a row, in the same transaction as the change.
+   `commit.todo_access` decide who may see a row, in the same transaction as the change. Lists compute the caller’s circle,
+   boards and projects once with `commit.list_access` (migration 0040).
 5. `infrastructure/postgres/` writes the change, the saved answer for a retry, the audit record and any notification
    in that one transaction.
 6. `worker/outbox.rs` later sends the notification to the Silicon's webhook, and `worker/email.rs` sends mail through
@@ -100,5 +102,4 @@ on disk. Attachments are only links: Commit stores no files. Email content waits
 - Changing a keeping time affects only new rows: each row stores its own end date.
 - A new table is closed to the API and the worker until `deploy/postgres_runtime_grants.sql` is extended and run again.
 - That file is also part of the program: `migrate` runs it when the two database users are named in its settings.
-- `/api/v1/obo/…` are older names of the same routes, with the same sign-in rules.
 - A setting name that is no longer read is only a warning in the log at start.

@@ -16,7 +16,6 @@ dist
 
 # Not part of the backend.
 web
-frontend
 docs-site
 tests
 deploy/*

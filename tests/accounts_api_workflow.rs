@@ -142,6 +142,23 @@ fn claims(account: &Account) -> Value {
     })
 }
 
+// Accounts returns the subject and expiry, both needed by the sign-out listener.
+fn introspection_answer(request: &wiremock::Request) -> Value {
+    let token = url::form_urlencoded::parse(&request.body)
+        .find(|(key, _)| key == "token")
+        .map_or_default(|(_, value)| value);
+    let payload = token.split('.').nth(1).unwrap_or_default();
+    let mut answer: Value = URL_SAFE_NO_PAD
+        .decode(payload)
+        .ok()
+        .and_then(|bytes| serde_json::from_slice(&bytes).ok())
+        .unwrap_or_default();
+    answer["active"] = json!(true);
+    answer["client_id"] = json!("commit");
+    answer["token_type"] = json!("access_token");
+    answer
+}
+
 /// The Silicon Accounts double and the keys it publishes.
 struct Accounts {
     server: MockServer,
@@ -187,9 +204,9 @@ impl Accounts {
         Mock::given(method("POST"))
             .and(path("/v1/oauth/introspect"))
             .and(header("authorization", basic()))
-            .respond_with(ResponseTemplate::new(200).set_body_json(
-                json!({"active":true,"client_id":"commit","token_type":"access_token"}),
-            ))
+            .respond_with(|req: &wiremock::Request| {
+                ResponseTemplate::new(200).set_body_json(introspection_answer(req))
+            })
             .with_priority(50)
             .mount(&server)
             .await;
@@ -232,9 +249,11 @@ impl Accounts {
             .and(path("/v1/oauth/introspect"))
             .and(header("authorization", basic()))
             .and(body_string_contains(token))
-            .respond_with(ResponseTemplate::new(200).set_body_json(
-                json!({"active": active,"client_id":"commit","token_type":"access_token"}),
-            ))
+            .respond_with(move |req: &wiremock::Request| {
+                let mut answer = introspection_answer(req);
+                answer["active"] = json!(active);
+                ResponseTemplate::new(200).set_body_json(answer)
+            })
             .mount(&self.server)
             .await;
     }
@@ -611,10 +630,10 @@ async fn tampered_and_expired_access_tokens_never_sign_in() -> anyhow::Result<()
     let mut flipped = signature.clone();
     flipped[0] ^= 1;
 
-    // Clocks may differ by up to 30 seconds, in both directions.
+    // Clock tolerance applies to the start, never to expiry.
     let just_expired = accounts.token_with(&ada, |c| c["exp"] = json!(now() - 5));
     let early = accounts.token_with(&ada, |c| c["nbf"] = json!(now() + 5));
-    for accepted in [&token, &just_expired, &early] {
+    for accepted in [&token, &early] {
         accounts.userinfo(accepted, &ada).await;
         let reply = call(
             &app,
@@ -635,6 +654,7 @@ async fn tampered_and_expired_access_tokens_never_sign_in() -> anyhow::Result<()
 
     let mut wrong = Vec::new();
     for (case, credential, expected) in [
+        ("expired five seconds ago", just_expired, "token_expired"),
         (
             "expired beyond the allowed skew",
             accounts.token_with(&ada, |c| c["exp"] = json!(now() - 60)),
@@ -955,7 +975,7 @@ async fn proofs_act_for_an_account_only_with_scope_issuer_and_receiver() -> anyh
     .fetch_one(&pool)
     .await?;
     ensure!(via.as_deref() == Some("interface"));
-    // The IAM-era alias performs the same action with the same credential.
+    // The transitional alias is retired; proofs use the standard routes.
     let alias = call(
         &app,
         Method::GET,
@@ -965,7 +985,7 @@ async fn proofs_act_for_an_account_only_with_scope_issuer_and_receiver() -> anyh
         &[],
     )
     .await?;
-    ensure!(alias.status == StatusCode::OK, "{}", alias.body);
+    ensure!(alias.status == StatusCode::NOT_FOUND, "{}", alias.body);
 
     for (credential, uri, status, code) in [
         (
@@ -1614,11 +1634,9 @@ async fn changes_that_widen_access_never_rest_on_a_cached_answer() -> anyhow::Re
     Mock::given(method("POST"))
         .and(path("/v1/oauth/introspect"))
         .and(body_string_contains(token.as_str()))
-        .respond_with(
-            ResponseTemplate::new(200).set_body_json(
-                json!({"active":true,"client_id":"commit","token_type":"access_token"}),
-            ),
-        )
+        .respond_with(|req: &wiremock::Request| {
+            ResponseTemplate::new(200).set_body_json(introspection_answer(req))
+        })
         .up_to_n_times(1)
         .with_priority(1)
         .mount(&accounts.server)
@@ -1737,12 +1755,12 @@ async fn reads_at_the_same_moment_share_one_check_and_changes_never_do() -> anyh
     let delay = Arc::clone(&takes);
     Mock::given(method("POST"))
         .and(path("/v1/oauth/introspect"))
-        .respond_with(move |_: &wiremock::Request| {
+        .respond_with(move |req: &wiremock::Request| {
+            let mut answer = introspection_answer(req);
+            answer["active"] = json!(says.load(Ordering::SeqCst));
             ResponseTemplate::new(200)
                 .set_delay(Duration::from_millis(delay.load(Ordering::SeqCst)))
-                .set_body_json(json!({
-                    "active": says.load(Ordering::SeqCst), "client_id": "commit", "token_type": "access_token"
-                }))
+                .set_body_json(answer)
         })
         .with_priority(1)
         .mount(&accounts.server)
@@ -1803,9 +1821,9 @@ async fn reads_at_the_same_moment_share_one_check_and_changes_never_do() -> anyh
     ensure!(asked().await == (1, 1, 1), "{:?}", asked().await);
     takes.store(short, Ordering::SeqCst);
 
-    // Nothing is remembered: the next read asks again.
+    // Only the token is remembered. Team rights must still be current.
     ensure!(read().await??.status == StatusCode::OK);
-    ensure!(asked().await == (2, 2, 1), "{:?}", asked().await);
+    ensure!(asked().await == (1, 2, 1), "{:?}", asked().await);
 
     // A change asks for itself, also while a read is waiting.
     let waiting = read();
@@ -1821,7 +1839,7 @@ async fn reads_at_the_same_moment_share_one_check_and_changes_never_do() -> anyh
     .await?;
     ensure!(change.status == StatusCode::CREATED, "{}", change.body);
     ensure!(waiting.await??.status == StatusCode::OK);
-    ensure!(asked().await == (4, 4, 1), "{:?}", asked().await);
+    ensure!(asked().await == (2, 4, 1), "{:?}", asked().await);
 
     // Somebody who leaves does not take the answer from the others.
     let leaves = read();
@@ -1831,9 +1849,12 @@ async fn reads_at_the_same_moment_share_one_check_and_changes_never_do() -> anyh
     leaves.abort();
     ensure!(leaves.await.is_err(), "the first read was still waiting");
     ensure!(stays.await??.status == StatusCode::OK);
-    ensure!(asked().await == (5, 5, 1), "{:?}", asked().await);
+    ensure!(asked().await == (2, 5, 1), "{:?}", asked().await);
 
-    // A lost sign-in counts for the very next read.
+    // No events from the stand-in. Even a missed sign-out expires in three minutes.
+    tokio::time::pause();
+    tokio::time::advance(Duration::from_secs(180)).await;
+    tokio::time::resume();
     active.store(false, Ordering::SeqCst);
     let refused = read().await??;
     ensure!(
@@ -1844,6 +1865,9 @@ async fn reads_at_the_same_moment_share_one_check_and_changes_never_do() -> anyh
     // What Accounts reports by webhook counts for reads that share a check that said yes. It has to
     // be saved before that check ends.
     active.store(true, Ordering::SeqCst);
+    tokio::time::pause();
+    tokio::time::advance(Duration::from_secs(11)).await;
+    tokio::time::resume();
     takes.store(long, Ordering::SeqCst);
     let first = read();
     tokio::time::sleep(Duration::from_millis(100)).await;
@@ -3092,5 +3116,54 @@ async fn saved_photo_links_are_translated_when_read_and_never_rewritten() -> any
                 .await?;
         ensure!(saved == format!("{SAVED}{}.png", account.uuid), "{saved}");
     }
+    Ok(())
+}
+
+#[tokio::test]
+async fn token_checks_distinguish_an_unavailable_provider_from_a_sign_out() -> anyhow::Result<()> {
+    let Some(pool) = test_pool().await? else {
+        return Ok(());
+    };
+    let user = Account::carbon("checks");
+    let accounts = Accounts::start(&[&user]).await;
+    let app = router(&pool, &accounts, "", false)?;
+    let token = accounts.token(&user);
+    accounts.userinfo(&token, &user).await;
+    let auth = bearer(&token);
+    let get = async |uri: &str| call(&app, Method::GET, uri, Some(&auth), None, &[]).await;
+    ensure!(get("/api/v1/me").await?.status == StatusCode::OK);
+    Mock::given(method("POST"))
+        .and(path("/v1/oauth/introspect"))
+        .respond_with(ResponseTemplate::new(503))
+        .with_priority(1)
+        .mount(&accounts.server)
+        .await;
+    ensure!(get("/api/v1/me").await?.status == StatusCode::OK);
+    for path in [
+        "/api/v1/people",
+        "/api/v1/boards",
+        "/api/v1/contacts",
+        "/api/v1/organizations",
+    ] {
+        ensure!(
+            get(path).await?.status == StatusCode::SERVICE_UNAVAILABLE,
+            "{path}"
+        );
+    }
+    let fresh = accounts.token_with(&user, |c| c["jti"] = json!(new_uuid()));
+    let reply = call(
+        &app,
+        Method::GET,
+        "/api/v1/me",
+        Some(&bearer(&fresh)),
+        None,
+        &[],
+    )
+    .await?;
+    ensure!(
+        reply.status == StatusCode::SERVICE_UNAVAILABLE,
+        "{}",
+        reply.body
+    );
     Ok(())
 }

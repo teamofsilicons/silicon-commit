@@ -69,6 +69,18 @@ pub fn request(
         }
     }
     let credential = credential(headers)?;
+    let sensitive = sensitive
+        || matches!(
+            scope,
+            "commit.boards.read"
+                | "commit.boards.manage"
+                | "commit.people.read"
+                | "commit.contacts.read"
+                | "commit.contacts.write"
+                | "commit.organizations.read"
+                | action::ALLOWLIST_READ
+                | action::TODOS_DELETE
+        );
     Ok(AuthenticationRequest {
         credential,
         scope: scope.to_owned(),

@@ -1,11 +1,9 @@
 name: release
 
-# Builds the commit CLI for every release target and packs one Silicon Apps archive per target, with SHA256SUMS,
-# as the workflow artifact commit-silicon-apps-release. It publishes nothing: a Carbon uploads, releases and
-# promotes the archives with the silicon-apps CLI (docs/RELEASES.md).
+# Build and verify the six archives here. The shared workflow keeps them for main.
 on:
   push:
-    branches: ['release/**']
+    branches: [staging, 'release/**']
     tags: ['v*']
   workflow_dispatch:
 
@@ -23,7 +21,15 @@ env:
   GLIBC_IMAGE: debian:buster-slim@sha256:bb3dc79fddbca7e8903248ab916bb775c96ec61014b3d02b4f06043b604726dc
 
 jobs:
+  plan:
+    uses: teamofsilicons/silicon-infrastructure/.github/workflows/packages.yml@main
+    with:
+      step: plan
+      by_hand: ${{ github.ref != 'refs/heads/staging' || github.event_name != 'push' }}
+
   version:
+    needs: plan
+    if: needs.plan.outputs.build == 'true'
     name: Check the release version
     runs-on: ubuntu-24.04
     outputs:
@@ -132,7 +138,9 @@ jobs:
       - name: Collect the executable and its discovery receipt
         run: |
           mkdir -p "out/${{ matrix.target }}"
-          cp "$BINARY" discovery.json "out/${{ matrix.target }}/"
+          # The shared record step collects every artifact by basename.
+          cp "$BINARY" "out/${{ matrix.target }}/${{ matrix.target }}-${{ matrix.executable }}"
+          cp discovery.json "out/${{ matrix.target }}/${{ matrix.target }}-discovery.json"
       - uses: actions/upload-artifact@v7
         with:
           name: commit-cli-${{ matrix.target }}
@@ -165,8 +173,8 @@ jobs:
           for target in $RELEASE_TARGETS; do
             executable=commit
             case "$target" in windows-*) executable=commit.exe ;; esac
-            scripts/package-apps.sh "$VERSION" "$target" "artifacts/commit-cli-$target/$executable" \
-              --discovery require --receipt "artifacts/commit-cli-$target/discovery.json"
+            scripts/package-apps.sh "$VERSION" "$target" "artifacts/commit-cli-$target/$target-$executable" \
+              --discovery require --receipt "artifacts/commit-cli-$target/$target-discovery.json"
           done
           # shellcheck disable=SC2086 # one word per target
           python scripts/package_apps.py checksums dist/apps --version "$VERSION" --expect $RELEASE_TARGETS
@@ -176,3 +184,10 @@ jobs:
           name: commit-silicon-apps-release
           path: dist/apps/
           if-no-files-found: error
+
+  keep:
+    needs: [plan, package]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/staging'
+    uses: teamofsilicons/silicon-infrastructure/.github/workflows/packages.yml@main
+    with:
+      step: record

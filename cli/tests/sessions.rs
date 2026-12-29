@@ -13,7 +13,7 @@ use wiremock::{
 
 async fn me_ok(api: &MockServer, token: &str, expected: u64) {
     Mock::given(method("GET"))
-        .and(path("/api/v1/me"))
+        .and(path("/v1/me"))
         .and(header("authorization", format!("Bearer {token}").as_str()))
         .respond_with(ResponseTemplate::new(200).set_body_json(
             json!({"uuid":"zQo","id":"c:ada-renamed","kind":"carbon","display_name":"Ada L."}),
@@ -100,7 +100,7 @@ async fn a_refused_access_token_is_refreshed_and_the_identical_write_is_replayed
     fs::write(&input, payload.to_string()).unwrap();
     let changed = input.clone();
     Mock::given(method("POST"))
-        .and(path("/api/v1/todos"))
+        .and(path("/v1/todos"))
         .and(header("authorization", "Bearer eyJ.old"))
         .respond_with(move |_: &wiremock::Request| {
             fs::write(&changed, json!({"title":"Changed","assigned_to":"si:builder"}).to_string()).unwrap();
@@ -120,7 +120,7 @@ async fn a_refused_access_token_is_refreshed_and_the_identical_write_is_replayed
         .mount(&accounts)
         .await;
     Mock::given(method("POST"))
-        .and(path("/api/v1/todos"))
+        .and(path("/v1/todos"))
         .and(header("authorization", "Bearer eyJ.new"))
         .respond_with(ResponseTemplate::new(201).set_body_json(json!({"id":"created"})))
         .expect(1)
@@ -142,7 +142,7 @@ async fn a_refused_access_token_is_refreshed_and_the_identical_write_is_replayed
         .await
         .unwrap()
         .into_iter()
-        .filter(|r| r.url.path() == "/api/v1/todos")
+        .filter(|r| r.url.path() == "/v1/todos")
         .collect();
     assert_eq!(writes.len(), 2);
     assert_eq!(writes[0].body, writes[1].body, "the same body is replayed");
@@ -400,7 +400,7 @@ async fn profiles_hold_independent_accounts() {
     );
     for (profile, token) in [("work", "eyJ.work"), ("default", "eyJ.personal")] {
         Mock::given(method("GET"))
-            .and(path("/api/v1/todos"))
+            .and(path("/v1/todos"))
             .and(header("authorization", format!("Bearer {token}").as_str()))
             .respond_with(ResponseTemplate::new(200).set_body_json(json!({"profile":profile})))
             .expect(1)
@@ -479,7 +479,7 @@ async fn a_saved_session_is_never_sent_to_another_server() {
     assert_eq!(status["session_api_url"], api.uri());
     // The same API spelled with /api/v1 is the same server.
     Mock::given(method("GET"))
-        .and(path("/api/v1/projects"))
+        .and(path("/v1/projects"))
         .respond_with(ResponseTemplate::new(200).set_body_json(json!({"items":[]})))
         .expect(1)
         .mount(&api)
@@ -538,14 +538,14 @@ async fn an_explicit_token_is_used_as_is_and_never_saved() {
     let api = MockServer::start().await;
     let token = jwt("zQo", "si:scout", "silicon", now() + 900);
     Mock::given(method("GET"))
-        .and(path("/api/v1/todos"))
+        .and(path("/v1/todos"))
         .and(header("authorization", format!("Bearer {token}").as_str()))
         .respond_with(ResponseTemplate::new(200).set_body_json(json!({"items":[]})))
         .expect(1)
         .mount(&api)
         .await;
     Mock::given(method("GET"))
-        .and(path("/api/v1/me"))
+        .and(path("/v1/me"))
         .and(header("authorization", format!("Bearer {token}").as_str()))
         .respond_with(ResponseTemplate::new(200).set_body_json(
             json!({"uuid":"zQo","id":"si:scout","kind":"silicon","display_name":"Scout"}),
@@ -591,7 +591,7 @@ async fn a_known_custodian_id_survives_an_answer_without_it() {
     saved["account"] = json!({"uuid":"C66","id":"si:scout","kind":"silicon","custodian":{"uuid":"0Nn","id":"c:ada"}});
     home.write_session(None, &saved);
     Mock::given(method("GET"))
-        .and(path("/api/v1/me"))
+        .and(path("/v1/me"))
         .respond_with(
             ResponseTemplate::new(200)
                 .set_body_json(json!({"uuid":"C66","id":"si:scout","kind":"silicon",

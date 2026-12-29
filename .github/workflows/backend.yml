@@ -1,16 +1,19 @@
-# Checks every backend pull request and every merge to main with the shared infrastructure workflows.
+# .github/workflows/backend.yml in the app's repo. Checks pull requests, stores a tested candidate on staging, and promotes it on main.
+# There it also publishes the website, and puts both back when the backend fails. How it works and what to do when it is stuck:
+# DEPLOYS.md in teamofsilicons/silicon-infrastructure.
 name: Backend
 
 on:
   pull_request:
   push:
-    branches: [main]
+    branches: [main, staging]
 
 permissions: {}
 
-# The shared deploy workflow builds and tests first, then deploys only when SILICON_DEPLOYS is on.
+# Pull requests: only the newest commit is checked. main: one release at a time, and of the waiting ones only the newest stays.
+# staging has its own queue. In one queue with main, a push to staging would throw a waiting release away.
 concurrency:
-  group: backend-${{ github.event_name == 'pull_request' && github.ref || 'main' }}
+  group: backend-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
@@ -21,11 +24,32 @@ jobs:
     uses: teamofsilicons/silicon-infrastructure/.github/workflows/check.yml@main
 
   deploy:
-    if: github.event_name == 'push'
+    if: github.event_name == 'push' && (github.ref == 'refs/heads/staging' || github.ref == 'refs/heads/main')
     permissions:
       contents: read
       id-token: write
-      statuses: read
+      statuses: write
     uses: teamofsilicons/silicon-infrastructure/.github/workflows/deploy.yml@main
     secrets:
       aws_account: ${{ secrets.SILICON_AWS_ACCOUNT }}
+
+  # Leave it out when the project has no website. It waits for `deploy` by itself, so it has no `needs`.
+  website:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    permissions:
+      actions: read
+      contents: write # moves the branch `website`, and nothing else
+      deployments: read
+    uses: teamofsilicons/silicon-infrastructure/.github/workflows/release-website.yml@main
+    with:
+      paths: web # everything the build reads
+      address: https://commit.teamofsilicons.com
+
+  packages:
+    needs: deploy
+    if: github.ref == 'refs/heads/main'
+    permissions:
+      actions: read
+      contents: write
+      id-token: write
+    uses: teamofsilicons/silicon-infrastructure/.github/workflows/publish-packages.yml@main

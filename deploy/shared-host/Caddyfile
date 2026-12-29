@@ -1,5 +1,0 @@
-backend.commit.teamofsilicons.com {
-    reverse_proxy 127.0.0.1:8130 {
-        header_up X-Forwarded-For {client_ip}
-    }
-}
