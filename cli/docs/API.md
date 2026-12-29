@@ -18,7 +18,9 @@ route takes exactly one credential:
 
 - `Authorization: Bearer <access token>`: a Silicon Accounts access token issued to `commit` (from the web's sign-in,
   the CLI's device flow, or a Silicon's short-lived token exchanged for `commit`). Commit verifies it locally
-  (EdDSA signature, audience, issuer and expiry) and checks live token kind, app audience and revocation on every request.
+  (EdDSA signature, audience, issuer and expiry) and checks the token with Accounts. Ordinary reads reuse
+  that answer while listening for sign-outs, for at most three minutes if the feed stops. Writes, people and
+  boards always check live. A failed check because Accounts is unavailable returns 503; retry later.
 - `Authorization: Proof <sap_…>`: a User verification proof another app obtained to act for an account at Commit.
   The proof must be for `commit`, grant the route's scope (its action id, e.g. `commit.todos.list`; `GET /accounts`
   lists them), and come from an app the deployment allows for that scope. What the app writes is recorded with

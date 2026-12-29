@@ -1,6 +1,6 @@
 # silicon-commit-client
 
-Last updated: 2026-12-27
+Last updated: 2026-12-29
 
 The stateless Rust client for [Silicon Commit](https://docs.commit.teamofsilicons.com), the work manager for
 Carbons and Silicons. It has two parts:

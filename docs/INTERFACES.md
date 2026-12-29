@@ -6,7 +6,7 @@ Contract: 2. Read GET /version and GET /contracts to discover the running build 
 
 ## Sign in
 
-Include the app ID commit in the interface's Accounts sign-in. Read apps["commit"].access_token from the authorized response and send Authorization: Bearer ACCESS_TOKEN on every product request. GET /me returns the current account's immutable uuid, current id and profile. Use UUIDs as keys. A Carbon or Silicon can use the same standalone API as the Commit frontend. The API introspects the token with Accounts on each request, checks its kind and audience, and applies current account and resource permissions. Refresh through the interface's original Accounts session on 401 and retry once. Failed refresh or revoked access requires a fresh sign-in. Keep refresh tokens and credentials server-side. Browser requests can use a bearer token and credentials: "omit".
+Include the app ID commit in the interface's Accounts sign-in. Read apps["commit"].access_token from the authorized response and send Authorization: Bearer ACCESS_TOKEN on every product request. GET /me returns the current account's immutable uuid, current id and profile. Use UUIDs as keys. A Carbon or Silicon can use the same standalone API as the Commit frontend. The API checks current permissions and listens for sign-outs. Ordinary reads may take up to three minutes to hear one; writes, people and boards check live. Retry 503 later without signing out. Refresh through the interface's original Accounts session on 401 and retry once. Failed refresh or revoked access requires a fresh sign-in. Keep refresh tokens and credentials server-side. Browser requests can use a bearer token and credentials: "omit".
 
 ## Build the board workspace
 

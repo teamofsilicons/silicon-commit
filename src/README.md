@@ -26,7 +26,8 @@ A request, for example `POST /api/v1/todos`:
 2. `api/auth.rs` takes the one `Authorization` header: `Bearer` (a Silicon Accounts access token for Commit) or `Proof`
    (another app acting for an account).
 3. `infrastructure/clients/accounts.rs` checks a token locally against the Accounts public keys, and a proof online.
-   Changes to who can see something also check the token online. For todo, project and board requests with a token,
+   `TokenChecker` follows sign-outs and remembers ordinary reads for at most three minutes without the feed.
+   All writes, people and board calls check live. For todo, project and board requests with a token,
    `infrastructure/clients/collaboration.rs` asks Silicon Organizations for the caller's teams.
 4. `application/` runs the use case. `domain/` holds the values and their rules, without I/O. SQL functions such as
    `commit.todo_access` decide who may see a row, in the same transaction as the change. Lists compute the caller’s circle,
