@@ -5,6 +5,7 @@
 import { readFileSync } from "node:fs";
 import { expect, test, type Browser, type BrowserContext, type Page } from "@playwright/test";
 import { appConfig } from "../lib/app.config";
+import { locateSession } from "../lib/server/refresh-state";
 import { seal, unseal } from "../lib/server/seal";
 import type { StoredSession } from "../lib/server/session";
 
@@ -139,11 +140,25 @@ export async function storedSession(context: BrowserContext): Promise<{ session:
   return { session, raw: cookie.value };
 }
 
-/** Puts a session back into the browser's cookie, optionally with its access token expiring in `ms`. */
+/** Puts a session back into the browser's cookie alone, optionally with its access token expiring in `ms`. */
 export async function putSession(context: BrowserContext, session: StoredSession, expiresInMs?: number): Promise<void> {
   const cookie = (await context.cookies(BASE)).find(entry => entry.name === SESSION_COOKIE)!;
   const value = expiresInMs === undefined ? session : { ...session, ae: Date.now() + expiresInMs };
   await context.addCookies([{ ...cookie, value: seal(value, "session", process.env.E2E_SESSION_SECRET!) }]);
+}
+
+/**
+ * Lets the browser's sign-in age until its access token expires in `ms`. The server's stored session decides when to
+ * refresh, never the cookie, so both are changed. Returns the session as it was.
+ */
+export async function ageSession(context: BrowserContext, expiresInMs: number): Promise<StoredSession> {
+  const { session } = await storedSession(context);
+  const { store, key, entry } = await locateSession(session);
+  const current = entry.value.session;
+  expect(current.rt).toBe(session.rt);
+  expect(await store.write(key, entry.version, { ...entry.value, session: { ...current, ae: Date.now() + expiresInMs } }, current.re)).toBe(true);
+  await putSession(context, session, expiresInMs);
+  return session;
 }
 
 /**

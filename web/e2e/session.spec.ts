@@ -51,7 +51,11 @@ test("the shell: the app's sections, the account menu and the ⌘K palette", asy
   const menu = page.getByRole("menu");
   await expect(menu).toContainText(me);
   await expect(menu).toContainText("Carbon");
-  await expect(menu.getByRole("menuitemradio", { name: "System" })).toBeVisible();
+  await expect(menu.getByRole("menuitem", { name: "Your account" })).toBeVisible();
+  await expect(menu.getByRole("menuitem", { name: "Search and jump" })).toBeVisible();
+  await expect(menu.getByRole("menuitem", { name: "Sign out" })).toBeVisible();
+  // The site is light only, so the menu has no theme choice.
+  await expect(menu.getByRole("menuitemradio")).toHaveCount(0);
   await page.keyboard.press("Escape");
 
   const target = appConfig.nav[appConfig.nav.length - 1]!;

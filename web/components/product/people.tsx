@@ -145,6 +145,30 @@ export function PersonField({
       select(choices[0]!);
     }
   }
+  const field = useRef<HTMLDivElement>(null),
+    pressed = useRef(false);
+  // The list goes when a press outside is over, not when it begins: the button below would move away under the click.
+  useEffect(() => {
+    if (!open) return;
+    const down = (event: PointerEvent) => {
+      pressed.current = !field.current?.contains(event.target as Node);
+    };
+    const up = () => {
+      if (!pressed.current) return;
+      setTimeout(() => {
+        pressed.current = false;
+        if (!field.current?.contains(document.activeElement)) setOpen(false);
+      });
+    };
+    document.addEventListener("pointerdown", down, true);
+    document.addEventListener("pointerup", up, true);
+    document.addEventListener("pointercancel", up, true);
+    return () => {
+      document.removeEventListener("pointerdown", down, true);
+      document.removeEventListener("pointerup", up, true);
+      document.removeEventListener("pointercancel", up, true);
+    };
+  }, [open]);
   const suggestions = useQuery({
     queryKey: ["suggest", query],
     queryFn: ({ signal }) =>
@@ -178,9 +202,11 @@ export function PersonField({
   }
   return (
     <div
+      ref={field}
       className={s.field}
       onBlur={(event) => {
-        if (!event.currentTarget.contains(event.relatedTarget)) setOpen(false);
+        if (!pressed.current && !event.currentTarget.contains(event.relatedTarget))
+          setOpen(false);
       }}
     >
       <Input
