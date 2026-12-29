@@ -3,7 +3,7 @@
  * from the stack's mock sender, as silicon-accounts/web/e2e does), and reading the session the kit holds.
  */
 import { readFileSync } from "node:fs";
-import { expect, test, type Browser, type BrowserContext, type Page } from "@playwright/test";
+import { expect, test, type Browser, type BrowserContext, type Locator, type Page } from "@playwright/test";
 import { appConfig } from "../lib/app.config";
 import { locateSession } from "../lib/server/refresh-state";
 import { seal, unseal } from "../lib/server/seal";
@@ -159,6 +159,14 @@ export async function ageSession(context: BrowserContext, expiresInMs: number): 
   expect(await store.write(key, entry.version, { ...entry.value, session: { ...current, ae: Date.now() + expiresInMs } }, current.re)).toBe(true);
   await putSession(context, session, expiresInMs);
   return session;
+}
+
+/** Answers a question that asks again. A press right after it appears is taken for a double click and ignored. */
+export async function confirm(scope: Page | Locator, name: string): Promise<void> {
+  const button = scope.getByRole("button", { name, exact: true });
+  await expect(button).toBeVisible();
+  await new Promise(done => setTimeout(done, 400));
+  await button.click();
 }
 
 /**

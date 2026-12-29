@@ -43,7 +43,7 @@ const env = {
   SILICON_COMMIT_BACKEND_URL: `http://127.0.0.1:${API_PORT}`,
   SESSION_SECRET: sessionSecret,
   SILICON_COMMIT_URL: `http://127.0.0.1:${PORT}`,
-  EXTRA_IMG_ORIGINS: pick("EXTRA_IMG_ORIGINS", "http://127.0.0.1:9594")!,
+  EXTRA_IMG_ORIGINS: pick("EXTRA_IMG_ORIGINS", "http://127.0.0.1:9594,http://localhost:9589")!,
   REFRESH_STATE_PATH: resolve(".dev/refresh-state-e2e.sqlite"),
 };
 // The tests read these too (e2e/support.ts), and open the server's own session store with them.
