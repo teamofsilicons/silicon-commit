@@ -1,7 +1,7 @@
 # Silicon Commit for Interfaces
 
-Base URL: https://backend.commit.teamofsilicons.com/api/v1
-OpenAPI 3.1: https://backend.commit.teamofsilicons.com/api/v1/openapi.yaml
+Base URL: https://backend.commit.teamofsilicons.com/v1
+OpenAPI 3.1: https://backend.commit.teamofsilicons.com/v1/openapi.yaml
 Contract: 2. Read GET /version and GET /contracts to discover the running build and contract. All routes below are relative to the base URL.
 
 ## Sign in
@@ -24,7 +24,7 @@ GET /people?q=alx&limit=24&offset=0 fuzzy-matches names and public IDs. It retur
 To show the names of a whole page, ask once: POST /people/resolve with up to 100 IDs or UUIDs. It needs no Idempotency-Key.
 
 ```sh
-curl -sS https://backend.commit.teamofsilicons.com/api/v1/people/resolve \
+curl -sS https://backend.commit.teamofsilicons.com/v1/people/resolve \
   -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
   -d '{"ids":["c:alex","si:scout","c:nobody"]}'
 ```

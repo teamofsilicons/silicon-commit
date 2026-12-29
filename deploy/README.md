@@ -18,7 +18,7 @@ The website is not deployed from here: it is a Vercel project with the root fold
 1. A merge into `main` builds the image and runs all backend tests with it. That puts nothing live.
 2. Whoever looks after [silicon-infrastructure](https://github.com/teamofsilicons/silicon-infrastructure) releases that
    image. `/server migrate` runs first: it changes the tables and sets the rights of both database users.
-3. Check `/readyz` and `/api/v1/version`.
+3. Check `/readyz` and `/v1/version`.
 
 ## Test
 

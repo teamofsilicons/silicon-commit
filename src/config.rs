@@ -491,7 +491,7 @@ fn inactive_server_settings() -> Result<ServerSettings, SettingsError> {
         bind_addr: SocketAddr::from(([127, 0, 0, 1], 0)),
         public_base_url: parse_url_value(
             "SILICON_COMMIT_BACKEND_URL",
-            "http://unused.invalid/api/v1/",
+            "http://unused.invalid/v1/",
         )?,
         cors_allowed_origins: Vec::new(),
         request_timeout: Duration::from_secs(15),
@@ -1092,7 +1092,7 @@ fn public_base_url_of(name: &'static str, origin: &str) -> Result<Url, SettingsE
             "must be Commit's backend origin, without a path, query or fragment",
         ));
     }
-    url.join("/api/v1/")
+    url.join("/v1/")
         .map_err(|error| invalid(name, error.to_string()))
 }
 
@@ -1102,10 +1102,10 @@ fn validate_public_base_url(
 ) -> Result<(), SettingsError> {
     const NAME: &str = "SILICON_COMMIT_BACKEND_URL";
     validate_http_url(environment, url, NAME)?;
-    if url.path() != "/api/v1/" || url.query().is_some() || url.fragment().is_some() {
+    if url.path() != "/v1/" || url.query().is_some() || url.fragment().is_some() {
         return Err(invalid(
             NAME,
-            "must use the exact /api/v1/ path without a query or fragment",
+            "must use the exact /v1/ path without a query or fragment",
         ));
     }
     Ok(())
@@ -1592,13 +1592,13 @@ mod tests {
             let found = public_base_url_of(NAME, given);
             assert!(
                 found.is_ok_and(|url| {
-                    url.as_str() == "https://backend.commit.teamofsilicons.com/api/v1/"
+                    url.as_str() == "https://backend.commit.teamofsilicons.com/v1/"
                 }),
                 "{given}"
             );
         }
         for refused in [
-            "https://backend.commit.teamofsilicons.com/api/v1/",
+            "https://backend.commit.teamofsilicons.com/v1/",
             "https://backend.commit.teamofsilicons.com?x=1",
             "backend.commit.teamofsilicons.com",
         ] {
@@ -1704,19 +1704,16 @@ mod tests {
 
     #[test]
     fn public_base_url_is_the_canonical_v1_mount() {
-        let canonical = parse_url_value(
-            "SILICON_COMMIT_BACKEND_URL",
-            "https://commit.example/api/v1",
-        );
+        let canonical = parse_url_value("SILICON_COMMIT_BACKEND_URL", "https://commit.example/v1");
         assert!(canonical.as_ref().is_ok_and(|url| {
             validate_public_base_url(RuntimeEnvironment::Production, url).is_ok()
         }));
 
         for value in [
             "https://commit.example/",
-            "https://commit.example/prefix/api/v1/",
+            "https://commit.example/prefix/v1/",
             "https://commit.example/api/v2/",
-            "https://commit.example/api/v1/?source=bad",
+            "https://commit.example/v1/?source=bad",
         ] {
             let url = parse_url_value("SILICON_COMMIT_BACKEND_URL", value);
             assert!(url.as_ref().is_ok_and(|url| {

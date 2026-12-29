@@ -20,7 +20,7 @@ Use the reviewed role template; do not grant blanket table deletion or routine e
 
 The API needs `COMMIT_APP_SECRET`, `COMMIT_ACCOUNTS_WEBHOOK_SECRET` and, for apps that act for accounts,
 `COMMIT_PROOF_ISSUERS` ([Silicon Accounts integration](ACCOUNTS.md)). `COMMIT_REPORT_RECIPIENTS` says who gets bug
-reports by email. Health and readiness endpoints are `/healthz` and `/readyz`; the product API is mounted at `/api/v1/`,
+reports by email. Health and readiness endpoints are `/healthz` and `/readyz`; the product API is mounted at `/v1/`,
 and Silicon Accounts events arrive at `/webhook/`.
 
 For remaining unlinked IAM rows see [`commit-migrate link-identities`](ACCOUNTS.md).

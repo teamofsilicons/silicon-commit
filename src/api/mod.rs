@@ -540,6 +540,8 @@ pub fn router(state: AppState, settings: &ServerSettings) -> Result<Router, ApiB
     let health = health::routes(state.pool.clone(), state.stopping.clone());
     let stopping = state.stopping.clone();
     let product_api = Router::new()
+        // Both prefixes enter the very same router, including version negotiation.
+        .nest("/v1", api.clone())
         .nest("/api/v1", api)
         .route("/webhook/", post(webhooks::receive))
         .layer(DefaultBodyLimit::max(settings.max_body_bytes))
@@ -1342,6 +1344,35 @@ mod tests {
             Some(&HeaderValue::from_static("no-store"))
         );
 
+        for path in ["/health", "/healthz"] {
+            let response = app
+                .clone()
+                .oneshot(HttpRequest::builder().uri(path).body(Body::empty())?)
+                .await?;
+            assert_eq!(response.status(), StatusCode::OK);
+            assert_eq!(axum::body::to_bytes(response.into_body(), 16).await?, "ok");
+        }
+        for prefix in ["/v1", "/api/v1"] {
+            for (path, status) in [
+                ("todos?view=all", StatusCode::UNAUTHORIZED),
+                ("missing", StatusCode::NOT_FOUND),
+            ] {
+                let response = app
+                    .clone()
+                    .oneshot(
+                        HttpRequest::builder()
+                            .uri(format!("{prefix}/{path}"))
+                            .body(Body::empty())?,
+                    )
+                    .await?;
+                assert_eq!(response.status(), status);
+                assert!(
+                    response_json(response).await?["error"]["hint"]
+                        .as_str()
+                        .is_some_and(|hint| !hint.is_empty())
+                );
+            }
+        }
         let preflight = app
             .clone()
             .oneshot(
@@ -1455,7 +1486,7 @@ mod tests {
         assert_eq!(
             response.headers().get(header::LOCATION),
             Some(&HeaderValue::from_static(
-                "https://commit.example/api/v1/todos/example"
+                "https://commit.example/v1/todos/example"
             ))
         );
         Ok(())
@@ -1637,14 +1668,14 @@ mod tests {
             projects,
             notifications,
             accounts,
-            Url::parse("https://commit.example/api/v1/")?,
+            Url::parse("https://commit.example/v1/")?,
         ))
     }
 
     fn test_server_settings(max_body_bytes: usize) -> anyhow::Result<ServerSettings> {
         Ok(ServerSettings {
             bind_addr: "127.0.0.1:0".parse()?,
-            public_base_url: Url::parse("https://commit.example/api/v1/")?,
+            public_base_url: Url::parse("https://commit.example/v1/")?,
             cors_allowed_origins: vec![Url::parse("https://app.example/")?],
             request_timeout: Duration::from_secs(1),
             max_body_bytes,

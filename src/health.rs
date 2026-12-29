@@ -1,13 +1,13 @@
-//! The two health addresses of the API and the worker.
+//! The health addresses of the API and the worker.
 //!
-//! * `GET /healthz`: the program runs. It asks nobody.
+//! * `GET /health` and `GET /healthz`: the program runs. It asks nobody.
 //! * `GET /readyz`: it can work: its own database answers and it was not asked to stop. Other
 //!   services are left out on purpose, or a slow Silicon Accounts would stop every copy at once.
 
 use axum::{
     Json, Router,
     extract::State,
-    http::StatusCode,
+    http::{HeaderMap, StatusCode},
     response::{IntoResponse as _, Response},
     routing::get,
 };
@@ -21,16 +21,26 @@ struct Health {
     status: &'static str,
 }
 
-/// Routes `/healthz` and `/readyz` for a process that uses `pool`.
+/// Routes `/health`, `/healthz` and `/readyz` for a process that uses `pool`.
 pub(crate) fn routes<S>(pool: PgPool, stopping: Stopping) -> Router<S> {
     Router::new()
-        .route("/healthz", get(alive))
+        .route("/health", get(alive))
+        .route("/healthz", get(compatible_liveness))
         .route("/readyz", get(ready))
         .with_state((pool, stopping))
 }
 
-async fn alive() -> Json<Health> {
-    Json(Health { status: "ok" })
+async fn alive() -> &'static str {
+    "ok"
+}
+
+// Installed clients through 0.7 send this header and require a JSON response.
+async fn compatible_liveness(headers: HeaderMap) -> Response {
+    if headers.contains_key("x-commit-supported-versions") {
+        Json(Health { status: "ok" }).into_response()
+    } else {
+        alive().await.into_response()
+    }
 }
 
 async fn ready(State((pool, stopping)): State<(PgPool, Stopping)>) -> Response {

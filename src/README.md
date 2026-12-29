@@ -6,7 +6,7 @@ Last updated: 2026-12-29
 
 The backend of Silicon Commit: todos, projects, boards, notifications and email settings for Carbons and Silicons. The
 website's server, the `commit` CLI, the Rust client and other apps call it over HTTP. Contract:
-[`openapi.yaml`](../openapi.yaml), served at `/api/v1/openapi.yaml`.
+[`openapi.yaml`](../openapi.yaml), served at `/v1/openapi.yaml`.
 
 One crate, `silicon-commit`, builds these programs from [`bin/`](bin):
 
@@ -19,7 +19,7 @@ One crate, `silicon-commit`, builds these programs from [`bin/`](bin):
 
 ## How it works
 
-A request, for example `POST /api/v1/todos`:
+A request, for example `POST /v1/todos`:
 
 1. `api/mod.rs` holds every route and the limits around them: request id, body size, time limit, number of requests at
    once. `api/contracts.rs` agrees on the API contract version.

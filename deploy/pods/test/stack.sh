@@ -36,7 +36,7 @@ finish() {
 }
 
 say() { echo; echo "== $*"; }
-tools() { docker exec -e TEST_DATABASE="${TEST_DATABASE:-commit}" -e COPIES="${COPIES:-2}" commit-pods-tools python3 -u "/test/$1" "${@:2}"; }
+tools() { docker exec -e TEST_PREFIX="${TEST_PREFIX:-/v1}" -e TEST_DATABASE="${TEST_DATABASE:-commit}" -e COPIES="${COPIES:-2}" commit-pods-tools python3 -u "/test/$1" "${@:2}"; }
 sql() { docker exec -i commit-pods-db psql -X -q -A -t -v ON_ERROR_STOP=1 -U postgres "$@"; }
 
 # What the two database users may do and may not do. Fails at the first difference.

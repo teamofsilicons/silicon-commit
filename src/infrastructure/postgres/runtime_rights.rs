@@ -85,7 +85,7 @@ fn statements(file: &str, values: &[(&str, &str)]) -> anyhow::Result<Statements>
         let (before, transaction) = file.split_once("\nBEGIN;\n")?;
         let (_, preconditions) = before.split_once("\nSELECT ")?;
         let (preconditions, _) = preconditions.split_once("\n\\gset\n")?;
-        let (rules, _) = transaction.split_once("\nCOMMIT;")?;
+        let rules = transaction.trim_end().strip_suffix("\nCOMMIT;")?;
         Some((format!("SELECT {preconditions}"), rules))
     };
     let (preconditions, rules) =

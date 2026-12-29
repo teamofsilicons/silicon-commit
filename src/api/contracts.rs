@@ -28,7 +28,7 @@ fn select(headers: &HeaderMap) -> Result<(), &'static str> {
             };
             if !supported {
                 return Err(
-                    "This API serves contract 2 (Silicon Accounts sign-in). Contract 1 has ended; update the client to 0.5 or newer and read /api/v1/contracts.",
+                    "This API serves contract 2 (Silicon Accounts sign-in). Contract 1 has ended; update the client to 0.5 or newer and read /v1/contracts.",
                 );
             }
         }
@@ -38,7 +38,7 @@ fn select(headers: &HeaderMap) -> Result<(), &'static str> {
 
 pub(super) async fn negotiate(request: Request, next: Next) -> Response {
     if let Err(message) = select(request.headers()) {
-        return (StatusCode::NOT_ACCEPTABLE,Json(json!({"error":{"code":"unsupported_contract","message":message},"supported_versions":[CURRENT]}))).into_response();
+        return (StatusCode::NOT_ACCEPTABLE,Json(json!({"error":{"code":"unsupported_contract","message":message,"hint":"Send X-Commit-API-Version: 2 once.","request_id":crate::error::request_id()},"supported_versions":[CURRENT]}))).into_response();
     }
     let mut response = next.run(request).await;
     response

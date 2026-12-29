@@ -305,7 +305,7 @@ GRANT SELECT,INSERT ON commit.board_invitations,commit.board_operations TO :"api
 GRANT EXECUTE ON FUNCTION commit.board_role(uuid,text,text[]) TO :"api_role";
 GRANT EXECUTE ON FUNCTION commit.rename_category(text[],text,text) TO :"api_role";
 
-COMMIT;
-
 GRANT EXECUTE ON FUNCTION commit.list_circle(text), commit.list_boards(text,text[]),
     commit.list_access(text,text[]), commit.list_todos(text[],uuid[],uuid[],uuid[]) TO :"api_role";
+
+COMMIT;

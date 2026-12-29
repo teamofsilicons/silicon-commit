@@ -7,7 +7,9 @@ info:
     name: Proprietary
     identifier: LicenseRef-Proprietary
 servers:
+- url: https://backend.commit.teamofsilicons.com/v1
 - url: https://backend.commit.teamofsilicons.com/api/v1
+  description: Compatibility address for installed clients
 security:
 - bearerAuth: []
 - proofAuth: []
@@ -2819,11 +2821,12 @@ components:
       properties:
         error:
           type: object
-          required: [code, message, request_id]
+          required: [code, message, hint, request_id]
           additionalProperties: false
           properties:
             code: {type: string}
             message: {type: string}
+            hint: {type: string}
             request_id: {type: string}
             details: {}
     ProjectSeedTask:

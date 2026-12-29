@@ -91,15 +91,15 @@ make test
 
 ## Runtime endpoints
 
-- `GET /healthz` reports process liveness.
+- `GET /health` and `GET /healthz` return plain `ok`. `/healthz` retains JSON for installed clients sending `X-Commit-Supported-Versions`.
 - `GET /readyz` checks the replica's PostgreSQL dependency. Required adapter
   configuration is validated before startup; remote availability is monitored
   at the deployment and worker layers. Both probes remain outside product
   request admission and timeout middleware, so a saturated API replica can
   still be observed accurately.
-- `GET /api/v1/version` reports the service build version.
-- The product operations are mounted below `/api/v1` exactly as described
-  by `openapi.yaml`.
+- `GET /v1/version` reports the service build version.
+- The product operations are mounted below `/v1` exactly as described
+  by `openapi.yaml`. `/api/v1` serves the same routes for installed clients.
 
 ## Security model
 
@@ -130,7 +130,7 @@ Commit authenticates with Silicon Accounts and Postmark delivers email. Commit r
 
 `.env.example` lists the primary settings. `COMMIT_ENVIRONMENT` is required by
 all three binaries. The API accepts `SILICON_COMMIT_BACKEND_URL` only as an
-origin, without a path, query, or fragment, and adds `/api/v1/` itself, so
+origin, without a path, query, or fragment, and adds `/v1/` itself, so
 generated `Location` headers cannot drift from the published routes. Production
 additionally enforces:
 

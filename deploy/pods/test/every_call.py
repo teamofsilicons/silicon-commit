@@ -15,7 +15,7 @@ import uuid
 
 import yaml
 
-from client import TOKENS, accounts_event, call, calls, send, until, webhook
+from client import PREFIX, TOKENS, accounts_event, call, calls, send, until, webhook
 from stand_in import FAY, GUS, HAL, JUN, PHOTO, ROBO, TEAM
 
 MARK = "private-" + uuid.uuid4().hex[:10]  # part of everything Fay writes; nobody else may ever read it
@@ -40,8 +40,8 @@ def check(what, reply, allowed, secret=True):
         problems.append(f"{what}: expected {'/'.join(map(str, allowed))}, got {reply}")
     elif secret and MARK.encode() in reply.raw:
         problems.append(f"{what}: shows what belongs to somebody else: {reply}")
-    elif reply.status >= 400 and not (reply.code and reply.body["error"].get("message")):
-        problems.append(f"{what}: an error without a code and a message: {reply}")
+    elif reply.status >= 400 and not (reply.code and reply.body["error"].get("message") and reply.body["error"].get("hint")):
+        problems.append(f"{what}: an error without a code, message and hint: {reply}")
 
 
 def case(name, path=None, body=None, query="", who=FAY, status=200, wrong=None, stranger=404, **headers):
@@ -381,15 +381,15 @@ def accounts_webhook():
 
 def edges():
     """What every call shares: health, unknown addresses, wrong methods, broken and too large bodies."""
-    for path, status in (("/healthz", 200), ("/readyz", 200), ("/openapi.yaml", 404), ("/interface", 404), ("/nothing", 404)):
+    for path, status in (("/health", 200), ("/healthz", 200), ("/readyz", 200), ("/openapi.yaml", 404), ("/interface", 404), ("/nothing", 404)):
         check(path, send("commit-pods-api-1", "GET", path, {}), status)
     check("an unknown call", ask("GET", "/nothing", FAY), 404)
     check("a wrong method", ask("DELETE", "/todos", FAY), 405)
     sign_in = {"content-type": "application/json", "idempotency-key": uuid.uuid4().hex,
                "authorization": "Bearer " + TOKENS[FAY["uuid"]]}
-    check("a broken body", send("commit-pods-api-1", "POST", "/api/v1/todos", sign_in, b"{"), 400)
+    check("a broken body", send("commit-pods-api-1", "POST", PREFIX + "/todos", sign_in, b"{"), 400)
     # One byte more than the limit, so that everything is sent before the answer comes.
-    check("a too large body", send("commit-pods-api-1", "POST", "/api/v1/todos", sign_in, b" " * (1024 * 1024 + 1)), 413)
+    check("a too large body", send("commit-pods-api-1", "POST", PREFIX + "/todos", sign_in, b" " * (1024 * 1024 + 1)), 413)
 
 
 def deliveries():
@@ -485,7 +485,7 @@ if __name__ == "__main__":
     if len(sys.argv) > 1:
         globals()[sys.argv[1]]()
         finish(sys.argv[1])
-    document = yaml.safe_load(send("commit-pods-api-1", "GET", "/api/v1/openapi.yaml", {}).raw)
+    document = yaml.safe_load(send("commit-pods-api-1", "GET", PREFIX + "/openapi.yaml", {}).raw)
     steps = [("calls without a sign-in", without_sign_in), ("account, contacts and people", account_and_people),
              ("notification settings", notifications)]
     board = None

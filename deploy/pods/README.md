@@ -46,7 +46,7 @@ deploy/pods/test.sh commit-pods-image
 4. Copy 1 is stopped in the middle of requests, and none of them fails.
 5. All copies start again with nothing kept, and everything is still there.
 
-`every-call.sh` starts the same things and then makes every call that [`openapi.yaml`](../../openapi.yaml) lists: the
+`test.sh` runs `every-call.sh` once with `/api/v1` and once with `/v1`. `every-call.sh` starts the same things and then makes every call that [`openapi.yaml`](../../openapi.yaml) lists: the
 normal case, without a sign-in, with somebody else's sign-in and with wrong input. A call without a case, or one that
 the router has and `openapi.yaml` does not, makes it fail. Its cases are in `test/every_call.py`. Then:
 
