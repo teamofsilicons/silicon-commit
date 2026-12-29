@@ -12,6 +12,7 @@ import stand_in
 
 SECRET = "whsec_" + os.environ["TEST_SECRET"]
 TOKENS = {}
+PREFIX = os.environ.get("TEST_PREFIX", "/v1")
 
 
 class Reply:
@@ -42,7 +43,7 @@ def send(host, method, path, headers, raw=None, timeout=20, port=8080):
 
 
 def call(copy, method, path, who=None, body=None, **headers):
-    """One API call to copy 1 or 2 (`/todos` is `/api/v1/todos`), signed in as `who`."""
+    """One API call to copy 1 or 2 (`/todos` is `/v1/todos`), signed in as `who`."""
     sent = {"content-type": "application/json", "idempotency-key": uuid.uuid4().hex}
     if who:
         if who["uuid"] not in TOKENS:
@@ -50,7 +51,7 @@ def call(copy, method, path, who=None, body=None, **headers):
         sent["authorization"] = "Bearer " + TOKENS[who["uuid"]]
     sent |= {name.replace("_", "-"): value for name, value in headers.items()}
     raw = json.dumps(body).encode() if body is not None else None
-    return send(f"commit-pods-api-{copy}", method, "/api/v1" + path, {k: v for k, v in sent.items() if v is not None}, raw)
+    return send(f"commit-pods-api-{copy}", method, PREFIX + path, {k: v for k, v in sent.items() if v is not None}, raw)
 
 
 def expect(reply, status, code=None):

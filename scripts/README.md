@@ -1,6 +1,6 @@
 # Scripts
 
-Last updated: 2026-12-26
+Last updated: 2026-12-29
 
 Tools for people who work on Commit. The service does not use them, and none of them publishes or deploys anything.
 
@@ -11,8 +11,6 @@ Tools for people who work on Commit. The service does not use them, and none of 
 | `package-apps.sh` | Packs one `commit` program for Silicon Apps. Calls `package_apps.py` and fills in [`packaging/apps.yaml.in`](../packaging/apps.yaml.in). |
 | `build-release-macos.sh` | Builds the CLI for release on a Mac. |
 | `check_linux_abi.py` | Refuses a Linux program that needs a glibc newer than 2.28. |
-| `verify_native_apps_release.py` | Runs a finished archive on its own kind of machine and writes a report. |
-| `accounts_uuid128.py` | One-time change of account uuids in the database. A trial run unless told otherwise. Stop every writer first. |
 
 ## How a local run works
 
@@ -43,5 +41,18 @@ for t in scripts/test_*.py; do python3 "$t"; done
 
 - Packing needs `silicon-apps` 0.2 on `PATH`, or `SILICON_APPS` set to its path.
 - `dev-accounts-stop.sh` puts the webhook address at the local Accounts back; `--keep-webhook` leaves it.
-- GitHub's `release` workflow builds and packs all six kinds of machine. A Carbon uploads them:
+- GitHub's `release` workflow builds and packs all six kinds of machine. The staging workflow keeps them for main:
   [releases](../docs/RELEASES.md).
+
+For the browser tests, CI points `SILICON_ORGANIZATIONS_BACKEND_URL` and `SILICON_CONTACTS_BACKEND_URL`
+at a loopback stand-in. The development script only accepts local overrides.
+
+## Local proof scopes
+
+The development stack lets its test interface use these actions by default. Production requires its own explicit grants.
+
+```text
+commit.todos.list commit.todos.create commit.todos.read commit.todos.update commit.todos.delete
+commit.todo_notes.list commit.todo_notes.create commit.projects.list commit.projects.read commit.projects.update
+commit.project_tasks.list commit.project_tasks.create commit.project_tasks.update commit.project_tasks.claim
+```

@@ -2,11 +2,16 @@
 
 Changes to the Commit service, the `commit` CLI and the `silicon-commit-client` crate, which share one version.
 
-## Not released yet
+## 0.8.0 (not released yet)
+
+- Use `/v1` in the client and CLI. Existing backend settings and callers using `/api/v1` still work.
+- Compute list visibility once per caller. Keep single-item checks for individual reads and changes.
+- Use `silicon-accounts-client` 0.11 and listen for sign-outs. Writes, people and boards still check live.
+- Add `/health` and error hints. Remove the temporary `/obo` names. Proofs use the regular routes.
 
 - Who gets bug reports by email is a setting of the API, `COMMIT_REPORT_RECIPIENTS`, no longer part of the program.
   **For whoever runs Commit: set it before this update.** Without it reports are saved but not emailed: the log says so,
-  and the answer of `POST /api/v1/reports` has `queued: false`.
+  and the answer of `POST /v1/reports` has `queued: false`.
 
 ## 0.7.0
 

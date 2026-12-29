@@ -1,12 +1,7 @@
 //! Silicon Accounts identity adapter.
 //!
-//! * Bearer access tokens are verified locally (`EdDSA`, `iss` = the issuer,
-//!   `aud` = Commit's app id, `exp`/`nbf`) against a cached JWKS that is
-//!   refetched (at most every 30 seconds) when a token names an unknown key.
-//! * Revocation: tokens issued before the account's recorded cutoff
-//!   (`membership.signed_out` / `access_removed` / `account.deleted` webhooks)
-//!   are refused, and every request asks Accounts online whether the token is still active.
-//!   Reads that ask at the same moment for the same token share the answer; it is not kept.
+//! * `TokenChecker` verifies access tokens and listens for sign-outs. Only ordinary reads
+//!   may reuse an answer. Webhook cutoffs and account status still apply on every request.
 //! * `Authorization: Proof sap_…` User verification proofs are verified online
 //!   (cached up to 30 s), must be for Commit, carry the route's scope, and come
 //!   from an app `COMMIT_PROOF_ISSUERS` allows for that scope.
@@ -23,8 +18,9 @@ use async_trait::async_trait;
 use secrecy::{ExposeSecret as _, SecretString};
 use sha2::{Digest as _, Sha256};
 use silicon_accounts_client::{
-    AccountKind, AccountSummary, AccountsClient, Claims, Error as AccountsError, Jwks, ProofKind,
-    ProofVerification, TokenError, ValidProof, VerifyOptions, verify_access_token,
+    AccountKind, AccountSummary, AccountsClient, Error as AccountsError, Introspection, Jwks,
+    ProofKind, ProofVerification, TokenChecker, TokenError, ValidProof, VerifyOptions,
+    verify_access_token,
 };
 use sqlx::PgPool;
 use time::OffsetDateTime;
@@ -41,11 +37,7 @@ use crate::{
     infrastructure::postgres::accounts as account_store,
 };
 
-/// A refetch for an unknown signing key happens at most this often.
-const JWKS_REFETCH_INTERVAL: Duration = Duration::from_secs(30);
-/// Keys are refreshed in the background of a request after this long.
-const JWKS_MAX_AGE: Duration = Duration::from_secs(3_600);
-/// Introspection and proof results are reused for at most this long.
+/// Proof results are reused for at most this long.
 const ONLINE_CHECK_TTL: Duration = Duration::from_secs(30);
 /// Account lookups are reused for this long.
 const LOOKUP_TTL: Duration = Duration::from_secs(60);
@@ -66,10 +58,10 @@ pub struct AccountsIdentity {
     issuer: String,
     proof_issuers: ProofIssuers,
     pool: PgPool,
-    keys: Mutex<KeyCache>,
+    checker: TokenChecker,
+    diagnostic_keys: Mutex<Option<(Jwks, Instant)>>,
     proofs: Mutex<HashMap<[u8; 32], CachedProof>>,
     lookups: Mutex<HashMap<String, CachedLookup>>,
-    introspecting: InFlight<Result<bool, ProviderError>>,
     reading_own_view: InFlight<Result<OwnView, ProviderError>>,
 }
 
@@ -79,13 +71,6 @@ struct OwnView {
     account: ResolvedAccount,
     email: Option<String>,
     version: i64,
-}
-
-#[derive(Default)]
-struct KeyCache {
-    jwks: Option<Arc<Jwks>>,
-    fetched_at: Option<Instant>,
-    last_attempt: Option<Instant>,
 }
 
 impl AccountsIdentity {
@@ -113,6 +98,11 @@ impl AccountsIdentity {
             .build()
             .map_err(|_| ClientBuildError::InvalidEndpoint)?;
         Ok(Self {
+            checker: TokenChecker::new(
+                client.clone(),
+                &settings.app_id,
+                app_secret.expose_secret(),
+            ),
             client,
             app_id: settings.app_id.clone(),
             app_secret,
@@ -122,10 +112,9 @@ impl AccountsIdentity {
                 .ok_or(ClientBuildError::UnknownIssuer)?,
             proof_issuers: settings.proof_issuers.clone(),
             pool,
-            keys: Mutex::new(KeyCache::default()),
+            diagnostic_keys: Mutex::new(None),
             proofs: Mutex::new(HashMap::new()),
             lookups: Mutex::new(HashMap::new()),
-            introspecting: InFlight::default(),
             reading_own_view: InFlight::default(),
         })
     }
@@ -136,82 +125,35 @@ impl AccountsIdentity {
         &self.app_id
     }
 
-    async fn current_keys(&self) -> Result<Arc<Jwks>, ProviderError> {
-        let mut cache = self.keys.lock().await;
-        let fresh = cache
-            .fetched_at
-            .is_some_and(|fetched| fetched.elapsed() < JWKS_MAX_AGE);
-        if let (Some(jwks), true) = (&cache.jwks, fresh) {
-            return Ok(Arc::clone(jwks));
-        }
-        if cache
-            .last_attempt
-            .is_some_and(|at| at.elapsed() < JWKS_REFETCH_INTERVAL)
+    // TokenChecker intentionally collapses invalid tokens to inactive. Preserve the
+    // client-facing reason on rejection only; this path can never grant access.
+    async fn rejection(&self, token: &str) -> ProviderError {
+        let mut keys = self.diagnostic_keys.lock().await;
+        if keys
+            .as_ref()
+            .is_none_or(|(_, at)| at.elapsed() >= Duration::from_secs(30))
         {
-            return cache.jwks.clone().ok_or(ProviderError::Unavailable);
+            let Ok(jwks) = self.client.jwks().await else {
+                return ProviderError::Unavailable;
+            };
+            *keys = Some((jwks, Instant::now()));
         }
-        match self.client.jwks().await {
-            Ok(jwks) => {
-                let jwks = Arc::new(jwks);
-                cache.jwks = Some(Arc::clone(&jwks));
-                cache.fetched_at = Some(Instant::now());
-                cache.last_attempt = Some(Instant::now());
-                Ok(jwks)
-            }
-            Err(error) => {
-                cache.last_attempt = Some(Instant::now());
-                tracing::warn!(code = error.code(), "Silicon Accounts JWKS fetch failed");
-                // Keys rarely change: keep verifying with the last good set.
-                cache.jwks.clone().ok_or(ProviderError::Unavailable)
-            }
-        }
-    }
-
-    /// Refetches the key set for a token signed with a key not in the cached set.
-    async fn keys_after_unknown_kid(&self) -> Option<Arc<Jwks>> {
-        let mut cache = self.keys.lock().await;
-        if cache
-            .last_attempt
-            .is_some_and(|attempt| attempt.elapsed() < JWKS_REFETCH_INTERVAL)
-        {
-            return None;
-        }
-        cache.last_attempt = Some(Instant::now());
-        match self.client.jwks().await {
-            Ok(jwks) => {
-                let jwks = Arc::new(jwks);
-                cache.jwks = Some(Arc::clone(&jwks));
-                cache.fetched_at = Some(Instant::now());
-                Some(jwks)
-            }
-            Err(error) => {
-                tracing::warn!(code = error.code(), "Silicon Accounts JWKS refetch failed");
-                None
-            }
-        }
-    }
-
-    fn verify_options(&self) -> VerifyOptions {
-        VerifyOptions::for_app(&self.app_id).with_issuer(self.issuer.clone())
-    }
-
-    async fn verify_bearer(&self, token: &str) -> Result<Claims, ProviderError> {
-        let jwks = self.current_keys().await?;
-        match verify_access_token(&jwks, token, &self.verify_options()) {
-            Ok(claims) => Ok(claims),
-            Err(AccountsError::Token(TokenError::UnknownKey { .. })) => {
-                let Some(jwks) = self.keys_after_unknown_kid().await else {
-                    return Err(token_rejected(&TokenError::UnknownKey { kid: None }));
-                };
-                verify_access_token(&jwks, token, &self.verify_options()).map_err(|error| {
-                    match error {
-                        AccountsError::Token(token_error) => token_rejected(&token_error),
-                        _ => ProviderError::Unauthenticated,
-                    }
+        let Some((jwks, _)) = keys.as_ref() else {
+            return ProviderError::Unavailable;
+        };
+        let options = VerifyOptions::for_app(&self.app_id).with_issuer(self.issuer.clone());
+        match verify_access_token(jwks, token, &options) {
+            Err(AccountsError::Token(error)) => token_rejected(&error),
+            Err(_) => ProviderError::Unavailable,
+            Ok(claims) if claims.exp <= OffsetDateTime::now_utc().unix_timestamp() => {
+                token_rejected(&TokenError::Expired {
+                    exp: Some(claims.exp),
                 })
             }
-            Err(AccountsError::Token(token_error)) => Err(token_rejected(&token_error)),
-            Err(_) => Err(ProviderError::Unauthenticated),
+            Ok(_) => ProviderError::Rejected {
+                code: "token_revoked",
+                message: "This sign-in ended. Sign in to Commit again.".to_owned(),
+            },
         }
     }
 
@@ -224,30 +166,42 @@ impl AccountsIdentity {
         )
     }
 
-    /// Verify live token kind and audience on every request, including revocation. With `shares`,
-    /// reads that ask at the same time for the same token ask once.
-    async fn introspect_active(&self, token: &str, shares: bool) -> Result<bool, ProviderError> {
-        let (client, app_id, app_secret) = self.credentials();
-        let asked = SecretString::from(token.to_owned());
-        let question = async move {
-            let live = client
-                .as_app(&app_id, app_secret.expose_secret())
-                .introspect(asked.expose_secret())
-                .await
-                .map_err(|e| map_accounts_error(&e))?;
-            Ok(live.active
-                && live.token_type.as_deref() == Some("access_token")
-                && live.client_id.as_deref() == Some(app_id.as_str()))
-        };
-        if shares {
-            self.introspecting.ask(token, question).await
-        } else {
-            question.await
+    async fn checked_token(
+        &self,
+        token: &str,
+        shares: bool,
+    ) -> Result<Introspection, ProviderError> {
+        // The checker also supports refresh tokens. Commit only accepts access tokens.
+        if token.starts_with("sar_") {
+            return Err(ProviderError::Unauthenticated);
         }
+        let answer = if shares {
+            self.checker.check(token).await
+        } else {
+            self.checker.check_live(token).await
+        }
+        .map_err(|_| ProviderError::Unavailable)?;
+        if !answer.active {
+            return Err(self.rejection(token).await);
+        }
+        if answer.token_type.as_deref() != Some("access_token")
+            || answer.client_id.as_deref() != Some(&self.app_id)
+        {
+            return Err(ProviderError::Unauthenticated);
+        }
+        // Discovery is shared with the checker. Hosted settings also pin the issuer.
+        if self
+            .client
+            .issuer()
+            .await
+            .map_err(|_| ProviderError::Unavailable)?
+            != self.issuer
+        {
+            return Err(ProviderError::Unavailable);
+        }
+        Ok(answer)
     }
 
-    /// The account as its own token shows it. [`ProviderError::Unavailable`] when a lookup may
-    /// still answer, any other error is final.
     async fn own_view(&self, token: &SecretString, shares: bool) -> Result<OwnView, ProviderError> {
         let (client, app_id, app_secret) = self.credentials();
         let asked = token.clone();
@@ -452,29 +406,16 @@ struct Subject {
 
 impl AccountsIdentity {
     async fn bearer_subject(&self, token: &str, shares: bool) -> Result<Subject, ProviderError> {
-        let claims = self.verify_bearer(token).await?;
-        let uuid = AccountUuid::new(claims.sub.clone()).map_err(|_| ProviderError::Rejected {
-            code: "token_missing_claim",
-            message: "The access token's subject is not a Silicon Accounts uuid.".to_owned(),
-        })?;
-        let id = claims.id.clone().unwrap_or_default();
-        let kind = kind_of(claims.kind, &id).ok_or_else(|| ProviderError::Rejected {
-            code: "token_missing_claim",
-            message: "The access token names neither the account kind nor a c:/si: id.".to_owned(),
-        })?;
-        // Asked every time, and a change always asks for itself: an answer from before a sign-out
-        // that just happened must not let it through.
-        if !self.introspect_active(token, shares).await? {
-            return Err(ProviderError::Rejected {
-                code: "token_revoked",
-                message: "Silicon Accounts says this access token is no longer active: the sign-in was ended or Commit's access was removed. Sign in to Commit again.".to_owned(),
-            });
-        }
+        let claims = self.checked_token(token, shares).await?;
+        let uuid = AccountUuid::new(claims.sub.ok_or(ProviderError::Unavailable)?)
+            .map_err(|_| ProviderError::Unavailable)?;
+        let id = claims.id.unwrap_or_default();
+        let kind = kind_of(claims.kind, &id).ok_or(ProviderError::Unavailable)?;
         Ok(Subject {
             actor: Actor::new(uuid, kind, ActorId::from_persisted(id)),
             grant: Grant::Bearer {
                 issued_at: claims.iat,
-                family: claims.fid.clone(),
+                family: claims.fid,
             },
             bearer: Some(SecretString::from(token.to_owned())),
             shares,
@@ -598,12 +539,7 @@ impl AccountsIdentity {
                     code: "app_access_removed", message: "Commit's access was removed. Sign in to Commit again before using app proofs.".to_owned(),
                 });
             };
-            if !self.introspect_active(token.expose_secret(), false).await? {
-                return Err(ProviderError::Rejected {
-                    code: "session_ended",
-                    message: "This sign-in to Commit ended. Sign in to Commit again.".to_owned(),
-                });
-            }
+            self.checked_token(token.expose_secret(), false).await?;
         }
 
         let stale = restoring_access.is_some()
@@ -730,7 +666,8 @@ impl AccountsIdentity {
                 Ok(false)
             }
             (Some(issued_at), Some(token)) if issued_at == cutoff_second => {
-                Ok(!self.introspect_active(token.expose_secret(), false).await?)
+                self.checked_token(token.expose_secret(), false).await?;
+                Ok(false)
             }
             _ => Ok(true),
         }

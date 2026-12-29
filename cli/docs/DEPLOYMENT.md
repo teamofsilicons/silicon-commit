@@ -1,9 +1,15 @@
 # Deployment
 
-Prepare release artifacts before the maintenance window. Stop both the API and worker and verify a recoverable
-database backup before applying migrations. Migration 0033 (Silicon Accounts) re-keys every row to accounts; older
-backends cannot write the migrated schema, so after it begins keep old processes stopped until the database is
-restored or the upgraded backend is running.
+The staging workflow tests the image without putting it live. When `SILICON_DEPLOYS=on`, promoting a
+verified staging commit to `main` runs `/server migrate`, rolls out that same image and then moves the
+website. With `images`, it only stores images. See [releases](RELEASES.md) for the separate packages switch.
+
+Migration 0040 adds indexes and list functions. It leaves the old checks, contract ledger and grants in place.
+To roll back the service, run the previous API and worker on the upgraded database. Keep the new migration
+ledger; do not run an older migrator against it. Check readiness, read a known todo and confirm pending
+notifications drain. Keep a recoverable backup before upgrading.
+
+The pod migrator sets grants as part of the job. For a separate local installation, use these steps:
 
 Run `commit-migrate` once with `COMMIT_MIGRATOR_DATABASE_URL` and `COMMIT_SCHEMA_OWNER` set to the schema owner. Run
 the API and worker with separate runtime roles. Grant them the application privileges after every schema migration:
@@ -20,10 +26,10 @@ Use the reviewed role template; do not grant blanket table deletion or routine e
 
 The API needs `COMMIT_APP_SECRET`, `COMMIT_ACCOUNTS_WEBHOOK_SECRET` and, for apps that act for accounts,
 `COMMIT_PROOF_ISSUERS` ([Silicon Accounts integration](ACCOUNTS.md)). `COMMIT_REPORT_RECIPIENTS` says who gets bug
-reports by email. Health and readiness endpoints are `/healthz` and `/readyz`; the product API is mounted at `/api/v1/`,
+reports by email. Without it, reports are saved with `queued: false`. Check `/health` or `/healthz` for liveness
+and `/readyz` for readiness; the product API is mounted at `/v1/`,
 and Silicon Accounts events arrive at `/webhook/`.
 
-The first deployment of the Silicon Accounts build follows the [cutover runbook](migration/cutover.md): after the
-migration, link the existing data with `commit-migrate link-identities`.
+For remaining unlinked IAM rows see [`commit-migrate link-identities`](ACCOUNTS.md).
 
 Commit's own production runs as pods. [`deploy/`](../deploy/README.md) says what they need and how a release goes.

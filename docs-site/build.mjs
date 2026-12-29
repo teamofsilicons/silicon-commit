@@ -33,9 +33,8 @@ async function inventory(dir, prefix = "") {
   }
   return result;
 }
-// docs/history keeps earlier releases' records and docs/migration the operator's cutover notes: neither is
-// published here (nor bundled into the CLI).
-const unpublished = ["history/", "migration/"];
+// Historical records are not current instructions.
+const unpublished = ["history/"];
 const files = (await inventory(source)).filter((f) => !unpublished.some((prefix) => f.startsWith(prefix))),
   documents = files.filter((f) => f.endsWith(".md"));
 const titles = new Map(

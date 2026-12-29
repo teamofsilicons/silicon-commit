@@ -4,6 +4,9 @@ These scenarios run the real `commit-api`, `commit-worker` and `commit` CLI agai
 (the Silicon Accounts testkit), with real Carbons and Silicons signing in through the hosted pages, the device flow
 and short-lived tokens. They are not part of `cargo test`: they need the stack.
 
+The separate browser job uses `organizations.py` on loopback for its two accounts without teams.
+It runs the Commit API and a local Accounts testkit with the callback registered on the website.
+
 You need:
 
 - a running Silicon Accounts testkit stack and its JSON stack file (URLs, Commit's development app secret, the

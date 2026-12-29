@@ -6,8 +6,7 @@
 > `#EDE8E0`, filled buttons in the calm blue. The mark is the app's glyph in ink beside the wordmark; icons draw it on a
 > cream square (`lib/brand-svg.ts`). It is light only (`lib/theme.ts` pins light; no theme switch anywhere), profile
 > photos are squircles, and the landing page is one calm column (Sign in, Read the docs, For Carbons, For Silicons).
-> The site records no telemetry: `appConfig.api.telemetryOptOut` names the service's opt-out header, and every call the
-> web server makes to the service sends it as "off". Where this document describes the older palette or a theme
+> The site records no telemetry. Where this document describes the older palette or a theme
 > switch, the note wins.
 
 What the developer site (developers.teamofsilicons.com), the account site (accounts.teamofsilicons.com) and the store

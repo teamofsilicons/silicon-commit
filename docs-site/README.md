@@ -1,6 +1,6 @@
 # Documentation site
 
-Last updated: 2026-12-26
+Last updated: 2026-12-29
 
 ## What this is
 
@@ -9,7 +9,7 @@ engines read it. It is plain files: no server code, no sign-in, no settings.
 
 ## How it works
 
-1. `build.mjs` reads every page in `docs/`, except `docs/history/` and `docs/migration/`, and turns it into HTML.
+1. `build.mjs` reads every page in `docs/`, except `docs/history/`, and turns it into HTML.
    `START.md` becomes the front page. The version on each page comes from the top `Cargo.toml`.
 2. It adds the search list, the sitemap, `openapi.yaml`, `install.sh`, the fonts, and small pages that send readers of
    removed addresses on to the new page.
@@ -35,9 +35,8 @@ release is not out yet. The built files are in `docs-site/dist`, which Git ignor
 
 ## Things that surprise people
 
-- Merging does not publish. Vercel builds the pages after a merge that changed them, from the branch `website-docs`, and
-  a person puts the finished build online. Until the address leads to Vercel, readers get the pages from the server in
-  [`deploy/`](../deploy/README.md).
+- The docs workflow moves `website-docs` after a merge to `main` that changes the inputs.
+  Vercel builds that branch separately from the app website.
 - The CLI contains its own copy of the pages in `cli/docs/`. GitHub fails when a page there differs from `docs/`, so
   change both.
 - A new page must be added to `navigation` in `build.mjs` to show in the menu.

@@ -147,11 +147,11 @@ pub(crate) async fn list_todos(
     let me = actor.uuid().as_str();
     let mut builder = QueryBuilder::<Postgres>::new(TODO_PROJECTION);
     builder
-        .push(" WHERE todo.deleted_at IS NULL AND commit.todo_access(todo.id, ")
+        .push(" WHERE todo.deleted_at IS NULL AND todo.id IN (SELECT commit.list_todos(circle_ids,board_ids,project_ids,direct_ids) FROM commit.list_access(")
         .push_bind(me)
         .push(", ")
         .push_bind(&actor.teams)
-        .push(")");
+        .push("))");
     if let Some(category) = &query.category {
         builder
             .push(" AND EXISTS(SELECT 1 FROM unnest(todo.categories) n WHERE lower(n)=lower(")

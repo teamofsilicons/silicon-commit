@@ -5,6 +5,8 @@
 set -uo pipefail
 cd "$(dirname "$0")" || exit 1
 failed=0
+echo "=== every-call (/api/v1)"
+TEST_PREFIX=/api/v1 ./every-call.sh "${1:-}" || failed=1
 for part in every-call two-copies; do
   echo; echo "=== $part"
   "./$part.sh" "${1:-}" || failed=1

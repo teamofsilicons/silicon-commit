@@ -1,11 +1,10 @@
 # Commit as pods
 
-Last updated: 2026-12-26
+Last updated: 2026-12-29
 
 ## What this is
 
-Everything that Commit's backend needs to run as pods, where more than one copy runs at the same time. Nothing here is
-live yet; today's server is described in [`../shared-host/`](../shared-host/README.md).
+Everything that Commit's backend needs to run as pods, where more than one copy runs at the same time. This is the production setup.
 
 | Here | What it is |
 | --- | --- |
@@ -25,7 +24,7 @@ The same image runs three commands, each with its own database user:
 | --- | --- | --- |
 | `/server migrate` | Once before every update: changes the tables, then sets what the two users below may do | `commit`, the owner |
 | `/server serve` | Answers requests on port 8080 | `commit_api` |
-| `/server worker` | Sends webhooks and emails, deletes old data. Port 8080 only has `/healthz` and `/readyz` | `commit_worker` |
+| `/server worker` | Sends webhooks and emails, deletes old data. Port 8080 only has `/health`, `/healthz` and `/readyz` | `commit_worker` |
 
 The rules for both users are in [`../postgres_runtime_grants.sql`](../postgres_runtime_grants.sql), which is part of the
 program. `migrate` applies them every time, also when there is nothing to change, and fails if it can't.
@@ -47,13 +46,13 @@ deploy/pods/test.sh commit-pods-image
 4. Copy 1 is stopped in the middle of requests, and none of them fails.
 5. All copies start again with nothing kept, and everything is still there.
 
-`every-call.sh` starts the same things and then makes every call that [`openapi.yaml`](../../openapi.yaml) lists: the
+`test.sh` runs `every-call.sh` once with `/api/v1` and once with `/v1`. `every-call.sh` starts the same things and then makes every call that [`openapi.yaml`](../../openapi.yaml) lists: the
 normal case, without a sign-in, with somebody else's sign-in and with wrong input. A call without a case, or one that
 the router has and `openapi.yaml` does not, makes it fail. Its cases are in `test/every_call.py`. Then:
 
 - Everything stops in the middle of work, and one copy starts again with nothing kept. It must give the same answers as
   before. A request that was running is answered, and every waiting webhook and email is sent once.
-- It builds a database of today's version (0038, from the migration files) with another owner, fills it with everything
+- It builds a database at migration 0038 with another owner, fills it with everything
   from above, and copies it into an empty one without owners and rights. `migrate` runs on the copy twice. Afterwards
   every row must be the same, both database users must have exactly their rights, and one copy must run on it.
 - That copy crashes in the middle of work, and starts again with nothing kept. Nothing is lost. What was being sent at

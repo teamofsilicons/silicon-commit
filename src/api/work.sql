@@ -1,7 +1,9 @@
-WITH visible_projects AS MATERIALIZED (
-  SELECT p.* FROM commit.projects p WHERE p.deleted_at IS NULL AND commit.project_access(p.id,$1,$2)
+WITH access AS MATERIALIZED (SELECT * FROM commit.list_access($1,$2)),
+visible_projects AS MATERIALIZED (
+  SELECT p.* FROM commit.projects p WHERE p.id IN (SELECT unnest(project_ids) FROM access)
 ), visible_todos AS MATERIALIZED (
-  SELECT t.* FROM commit.todos t WHERE t.deleted_at IS NULL AND commit.todo_access(t.id,$1,$2)
+  SELECT t.* FROM commit.todos t WHERE t.id IN (
+    SELECT commit.list_todos(circle_ids,board_ids,project_ids,direct_ids) FROM access)
 ), work AS (
   SELECT 'project' AS kind,p.id,p.id AS project_id,p.name AS title,p.status::text AS status,p.owner_account AS owner,
          NULL::text AS assignee,NULL::text AS assigned_team,p.categories,ARRAY[p.board_id] AS boards,

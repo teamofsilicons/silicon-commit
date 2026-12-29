@@ -1,3 +1,0 @@
-psycopg[binary]>=3.2,<4
-cryptography>=46,<48
-blake3>=1,<2

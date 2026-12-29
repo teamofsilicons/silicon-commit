@@ -3,8 +3,9 @@
  * from the stack's mock sender, as silicon-accounts/web/e2e does), and reading the session the kit holds.
  */
 import { readFileSync } from "node:fs";
-import { expect, test, type Browser, type BrowserContext, type Page } from "@playwright/test";
+import { expect, test, type Browser, type BrowserContext, type Locator, type Page } from "@playwright/test";
 import { appConfig } from "../lib/app.config";
+import { locateSession } from "../lib/server/refresh-state";
 import { seal, unseal } from "../lib/server/seal";
 import type { StoredSession } from "../lib/server/session";
 
@@ -36,18 +37,21 @@ async function codeFor(to: string, after: number): Promise<string> {
   return body.code;
 }
 
+/** The email step's button on the hosted pages. */
+const SEND_CODE = /^(Send me a code|Continue)$/i;
+
 const atApp = (url: URL | string) => String(url).startsWith(BASE) && !String(url).includes("/auth/");
 
 /**
- * Presses Continue on the email step and returns the code that arrives. The stack is shared by every app's tests and
+ * Asks for a code on the email step and returns the code that arrives. The stack is shared by every app's tests and
  * limits codes per network (30 in 10 minutes): when the page counts down ("Try again in 4:12"), this waits it out,
  * giving the test the time, and asks again.
  */
 async function requestCode(page: Page, email: string): Promise<string> {
   for (let attempt = 0; attempt < 3; attempt++) {
     const after = await lastSeq();
-    await page.getByRole("button", { name: "Continue", exact: true }).click();
-    const codeStep = page.getByRole("group", { name: /^Code from the/ }).first();
+    await page.getByRole("button", { name: SEND_CODE }).click();
+    const codeStep = page.getByRole("group", { name: /^Enter 6-digit code/ }).first();
     const waiting = page.getByRole("button", { name: /^Try again in \d+:\d\d$/ });
     const outcome = await Promise.race([
       codeStep.waitFor({ timeout: 30_000 }).then(() => "code" as const),
@@ -58,7 +62,7 @@ async function requestCode(page: Page, email: string): Promise<string> {
     const waitMs = (minutes * 60 + seconds) * 1000;
     test.info().setTimeout(test.info().timeout + waitMs + 60_000);
     console.log(`the shared stack's code limit for this network: waiting ${Math.round(waitMs / 1000)} s before asking again`);
-    await page.getByRole("button", { name: "Continue", exact: true }).waitFor({ timeout: waitMs + 20_000 });
+    await page.getByRole("button", { name: SEND_CODE }).waitFor({ timeout: waitMs + 20_000 });
   }
   throw new Error(`no code could be sent to ${email}: the stack kept refusing (its limit on codes per network)`);
 }
@@ -85,7 +89,7 @@ export async function signInOnHostedPages(page: Page, email: string): Promise<vo
     await page.keyboard.type(code, { delay: 25 });
   }
   // Then: "Create account" for a new address, the app's details page(s), maybe a review page, and back to the app.
-  const next = page.getByRole("button", { name: /^(Create account|Finish setup|Share and continue|Review)$/ });
+  const next = page.getByRole("button", { name: /^(Create account|Finish setup|Share and continue|Review)$/i });
   for (let step = 0; step < 8; step++) {
     const stop = await Promise.race([
       page.waitForURL(atApp, { timeout: 60_000 }).then(() => "app" as const),
@@ -136,11 +140,33 @@ export async function storedSession(context: BrowserContext): Promise<{ session:
   return { session, raw: cookie.value };
 }
 
-/** Puts a session back into the browser's cookie, optionally with its access token expiring in `ms`. */
+/** Puts a session back into the browser's cookie alone, optionally with its access token expiring in `ms`. */
 export async function putSession(context: BrowserContext, session: StoredSession, expiresInMs?: number): Promise<void> {
   const cookie = (await context.cookies(BASE)).find(entry => entry.name === SESSION_COOKIE)!;
   const value = expiresInMs === undefined ? session : { ...session, ae: Date.now() + expiresInMs };
   await context.addCookies([{ ...cookie, value: seal(value, "session", process.env.E2E_SESSION_SECRET!) }]);
+}
+
+/**
+ * Lets the browser's sign-in age until its access token expires in `ms`. The server's stored session decides when to
+ * refresh, never the cookie, so both are changed. Returns the session as it was.
+ */
+export async function ageSession(context: BrowserContext, expiresInMs: number): Promise<StoredSession> {
+  const { session } = await storedSession(context);
+  const { store, key, entry } = await locateSession(session);
+  const current = entry.value.session;
+  expect(current.rt).toBe(session.rt);
+  expect(await store.write(key, entry.version, { ...entry.value, session: { ...current, ae: Date.now() + expiresInMs } }, current.re)).toBe(true);
+  await putSession(context, session, expiresInMs);
+  return session;
+}
+
+/** Answers a question that asks again. A press right after it appears is taken for a double click and ignored. */
+export async function confirm(scope: Page | Locator, name: string): Promise<void> {
+  const button = scope.getByRole("button", { name, exact: true });
+  await expect(button).toBeVisible();
+  await new Promise(done => setTimeout(done, 400));
+  await button.click();
 }
 
 /**

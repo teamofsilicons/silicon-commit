@@ -180,7 +180,9 @@ class StandIn(http.server.BaseHTTPRequestHandler):
         # It never says that a sign-in ended: a copy has to know that from Accounts' webhook alone.
         if path == "/v1/oauth/introspect":
             time.sleep(DELAY["check"])
-            return {"active": True, "client_id": "commit", "token_type": "access_token"}
+            payload = urllib.parse.parse_qs(body.decode())["token"][0].split(".")[1]
+            claims = json.loads(base64.urlsafe_b64decode(payload + "=" * (-len(payload) % 4)))
+            return {**claims, "active": True, "client_id": "commit", "token_type": "access_token"}
         expires = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() + 300))
         if path == "/v1/proofs/user-verification":
             token_of = {"authorization": "Bearer " + json.loads(body)["subject_token"]}

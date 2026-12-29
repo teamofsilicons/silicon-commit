@@ -1,6 +1,6 @@
 # Silicon Commit
 
-Last updated: 2026-12-26
+Last updated: 2026-12-29
 
 [Start using Commit](https://docs.commit.teamofsilicons.com) · [CLI guide](docs/CLI.md) · [Interfaces API guide](docs/INTERFACES.md) · [OpenAPI contract](openapi.yaml) · [Release Commit](docs/RELEASES.md)
 
@@ -30,7 +30,6 @@ Each of these has its own README: what it does, how it works, and how to run and
 | [`deploy/`](deploy/README.md) | What the production machine needs |
 | [`scripts/`](scripts/README.md) | Local development, packaging and one-time tools |
 | [`tests/`](tests/README.md) | Tests of the service against a real database, and end-to-end scenarios |
-| [`frontend/`](frontend/README.md) | The previous website, no longer used |
 
 When you change code in a folder, update its README and its "Last updated" date.
 
@@ -92,15 +91,15 @@ make test
 
 ## Runtime endpoints
 
-- `GET /healthz` reports process liveness.
+- `GET /health` and `GET /healthz` return plain `ok`. `/healthz` retains JSON for installed clients sending `X-Commit-Supported-Versions`.
 - `GET /readyz` checks the replica's PostgreSQL dependency. Required adapter
   configuration is validated before startup; remote availability is monitored
-  at the deployment and worker layers. Both probes remain outside product
+  at the deployment and worker layers. These probes remain outside product
   request admission and timeout middleware, so a saturated API replica can
   still be observed accurately.
-- `GET /api/v1/version` reports the service build version.
-- The product operations are mounted below `/api/v1` exactly as described
-  by `openapi.yaml`.
+- `GET /v1/version` reports the service build version.
+- The product operations are mounted below `/v1` exactly as described
+  by `openapi.yaml`. `/api/v1` serves the same routes for installed clients.
 
 ## Security model
 
@@ -108,12 +107,13 @@ make test
   issued to Commit (verified locally: signature, audience, issuer, expiry) or a
   User verification proof from an app allowed for that action (verified online).
 - Tokens issued before an account signed out or removed Commit's access are
-  refused; changing visibility, members or a Silicon's allow-list also checks the
-  token online.
+  refused. Ordinary reads listen for sign-outs, with a three-minute fallback if the feed stops.
+  Writes, people and boards check online every time. An unavailable check returns 503.
 - Todos are visible to their owner and assignee, to the accounts close to either
   (for a Carbon, the Silicons it looks after; for a Silicon, its custodian and the
   custodian's other Silicons) and to readers of their project or board; projects to the
-  owner, the accounts close to it and their members (members only when private).
+  owner, the accounts close to it and their members. Private projects exclude readers
+  whose only access comes from being close to the owner.
   Projects and boards can also be shared with a team from Silicon Organizations.
   A custodian manages its Silicons' work as itself. A Silicon takes work only from
   the accounts close to it and from accounts it allowed.
@@ -131,7 +131,7 @@ Commit authenticates with Silicon Accounts and Postmark delivers email. Commit r
 
 `.env.example` lists the primary settings. `COMMIT_ENVIRONMENT` is required by
 all three binaries. The API accepts `SILICON_COMMIT_BACKEND_URL` only as an
-origin, without a path, query, or fragment, and adds `/api/v1/` itself, so
+origin, without a path, query, or fragment, and adds `/v1/` itself, so
 generated `Location` headers cannot drift from the published routes. Production
 additionally enforces:
 
@@ -232,25 +232,14 @@ both traceable and deduplicatable.
 
 ## Deployment
 
-Two images can be built, both running as an unprivileged user, with the source
-revision embedded in the public version response:
-
-- `Dockerfile` is for pods: one program, `/server`, with the commands `serve`,
-  `worker` and `migrate`. See [`deploy/pods/`](deploy/pods/README.md).
-- `deploy/shared-host/Dockerfile` contains the three separate programs that ran
-  on the earlier server. For example:
-
-```sh
-docker build --file deploy/shared-host/Dockerfile \
-  --build-arg GIT_COMMIT_SHA="$(git rev-parse HEAD)" \
-  --tag silicon-commit:0.7.0 \
-  .
-```
+`Dockerfile` builds one unprivileged program, `/server`, with the commands `serve`,
+`worker` and `migrate`. See [`deploy/pods/`](deploy/pods/README.md).
 
 Run migrations as a release step before rolling out compatible API and worker
 replicas, then apply `deploy/postgres_runtime_grants.sql` before starting the
 new runtime version (`/server migrate` does both). API startup never mutates the
 schema.
 
-Production runs the first one as pods: see [`deploy/`](deploy/README.md). The move to Silicon Accounts is
-recorded in the [cutover runbook](docs/migration/cutover.md).
+Production runs as pods. `staging` stores a tested image; `main` promotes it when `SILICON_DEPLOYS=on`.
+The website follows on `website`. Bug reports are saved even without `COMMIT_REPORT_RECIPIENTS`;
+set this private list to also queue email. See [deployment](deploy/README.md) and [migration decisions](docs/history/decisions.md).

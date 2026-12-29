@@ -1,5 +1,4 @@
 # The image Commit runs from as pods: one program for the API, the worker and the migrations (deploy/pod.yaml).
-# The programs for today's server come from deploy/shared-host/Dockerfile.
 # Debian 13 in both stages: a program built on it does not start on 12. There is no image with Rust 1.101 yet, so rustup
 # takes the version that rust-toolchain.toml names.
 FROM rust:1.100.1-trixie AS build

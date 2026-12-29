@@ -2,6 +2,7 @@
  * The suite starts Next on4140; TEST_STACK_JSON supplies the local app credential. */
 import { randomBytes } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { defineConfig } from "@playwright/test";
 
 function dotenv(path: string): Record<string, string> {
@@ -42,9 +43,11 @@ const env = {
   SILICON_COMMIT_BACKEND_URL: `http://127.0.0.1:${API_PORT}`,
   SESSION_SECRET: sessionSecret,
   SILICON_COMMIT_URL: `http://127.0.0.1:${PORT}`,
-  EXTRA_IMG_ORIGINS: pick("EXTRA_IMG_ORIGINS", "http://127.0.0.1:9594")!,
+  EXTRA_IMG_ORIGINS: pick("EXTRA_IMG_ORIGINS", "http://127.0.0.1:9594,http://localhost:9589")!,
+  REFRESH_STATE_PATH: resolve(".dev/refresh-state-e2e.sqlite"),
 };
-// The tests read these too (e2e/support.ts).
+// The tests read these too (e2e/support.ts), and open the server's own session store with them.
+Object.assign(process.env, env);
 process.env.E2E_BASE_URL = env.SILICON_COMMIT_URL;
 process.env.E2E_ACCOUNTS_URL = env.SILICON_ACCOUNTS_URL;
 process.env.E2E_ACCOUNTS_BACKEND_URL = env.SILICON_ACCOUNTS_BACKEND_URL;

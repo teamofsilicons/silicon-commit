@@ -277,7 +277,7 @@ pub(crate) async fn list_projects(
         r"
         {PROJECT_SELECT}
          WHERE project.deleted_at IS NULL
-           AND commit.project_access(project.id, $6, $7)
+           AND project.id IN (SELECT unnest(project_ids) FROM commit.list_access($6, $7))
            AND ($9::uuid IS NULL OR project.board_id=$9)
            AND ($8::text IS NULL OR EXISTS (SELECT 1 FROM unnest(project.categories) n WHERE lower(n)=lower($8)))
            AND ($1::commit.project_status IS NULL OR project.status = $1)

@@ -101,6 +101,7 @@ struct ErrorEnvelope {
 struct PublicError {
     code: Cow<'static, str>,
     message: Cow<'static, str>,
+    hint: &'static str,
     request_id: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     details: Option<Value>,
@@ -121,6 +122,7 @@ impl IntoResponse for AppError {
                 error: PublicError {
                     code,
                     message,
+                    hint: hint(status),
                     request_id: request_id(),
                     details,
                 },
@@ -258,7 +260,28 @@ impl AppError {
     }
 }
 
-fn request_id() -> String {
+fn hint(status: StatusCode) -> &'static str {
+    match status {
+        StatusCode::UNAUTHORIZED => "Refresh your sign-in or sign in again, then retry.",
+        StatusCode::FORBIDDEN => "Ask the owner for permission to do this.",
+        StatusCode::NOT_FOUND => "Check the address and whether the item is shared with you.",
+        StatusCode::CONFLICT | StatusCode::PRECONDITION_REQUIRED => {
+            "Read the latest version and check your changes before retrying."
+        }
+        StatusCode::TOO_MANY_REQUESTS => "Wait for Retry-After before trying again.",
+        StatusCode::PAYLOAD_TOO_LARGE => "Send a smaller request body.",
+        StatusCode::METHOD_NOT_ALLOWED => "Check the HTTP method in /v1/openapi.yaml.",
+        StatusCode::REQUEST_TIMEOUT
+        | StatusCode::BAD_GATEWAY
+        | StatusCode::SERVICE_UNAVAILABLE
+        | StatusCode::INTERNAL_SERVER_ERROR => {
+            "Retry later with the same idempotency key. If it persists, include the request ID in a report."
+        }
+        _ => "Check the request fields and headers against /v1/openapi.yaml.",
+    }
+}
+
+pub(crate) fn request_id() -> String {
     crate::request_context::current_request_id().unwrap_or_else(|| "unavailable".to_owned())
 }
 

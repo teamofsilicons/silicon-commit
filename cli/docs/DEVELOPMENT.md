@@ -48,6 +48,9 @@ To try an installable CLI package, build the CLI and pack it the way a release d
 `scripts/package-apps.sh VERSION TARGET target/release/commit` writes a Silicon Apps archive to `dist/apps/` after
 checking the three commands every Silicon app answers; [releases](RELEASES.md) explains the whole path.
 
+The browser job runs `pnpm test:e2e` in `web` with local Commit and Accounts and a stand-in for accounts
+without teams. The pod test exercises both API addresses and tests restart and crash recovery.
+
 Commit records no telemetry. `commit report` submits a report through the Rust client and Commit API for Postmark
 delivery. Attach a source PR with `--pr`, or keep a local draft with `--save-only`.
 
